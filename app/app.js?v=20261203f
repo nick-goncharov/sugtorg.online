@@ -1,0 +1,1057 @@
+
+"use strict";
+var BASE = "/api";
+var STATUS = { created:"Создана", approval:"На согласовании", signed:"Подписана", awaiting_payment:"Ожидает оплаты", paid:"Оплачена", shipping:"К отгрузке", docs:"Документы", closed:"Закрыта" };
+var ORDER = ["created","approval","signed","awaiting_payment","paid","shipping","docs","closed"];
+var FLOW = { created:"supplier", approval:"buyer", signed:"supplier", awaiting_payment:"supplier", paid:"supplier", shipping:"supplier", docs:"buyer" };
+var LOT_STATUS = { published:["На доске","g"], moderation:["На модерации","a"], archived:["В архиве",""], suspended:["Приостановлен","r"] };
+var me = null, dealId = null, chatTimer = null;
+
+function $(id){ return document.getElementById(id); }
+
+function skelRows(cols, n){
+  var out = "";
+  for (var i = 0; i < (n || 3); i++) {
+    out += "<tr>" + new Array(cols + 1).join("x").split("x").map(function(){ return '<td><span class="skel" style="width:' + (55 + Math.round(Math.random()*35)) + '%"></span></td>'; }).join("") + "</tr>";
+  }
+  return out;
+}
+function esc(s){ var d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+function money(v){ return Number(v).toLocaleString("ru-RU") + " ₽"; }
+function dt(iso){ var d = new Date(iso); return d.toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}); }
+
+function api(path, opts){
+  opts = opts || {};
+  if (!opts.noCt) opts.headers = { "content-type": "application/json" };
+  return fetch(BASE + path, opts).then(function(res){
+    return res.json().catch(function(){ return {}; }).then(function(data){
+      if (!res.ok) throw new Error(data.error || ("Ошибка " + res.status));
+      return data;
+    });
+  });
+}
+
+function show(view){if(window.ym){try{ym(114193668,'hit','/app/'+(view||'view'),{referer:document.location.href});}catch(e){}}
+  ["loginView","dealsView","dealView","rfqView","lotsView","modView","dashView","compView","usersView","alotsView","arfqsView","invView","bcastView","setView"].forEach(function(v){ $(v).classList.add("hidden"); });
+  ["tab-deals","tab-rfq","tab-lots","tab-mod","tab-dash","tab-comp","tab-users","tab-alots","tab-arfqs","tab-inv","tab-bcast","tab-set"].forEach(function(t){ $(t).classList.remove("on"); });
+  $(view).classList.remove("hidden");
+}
+function tabOn(id){ $(id).classList.add("on"); }
+
+function loginTab(isLogin){
+  $("loginForm").classList.toggle("hidden", !isLogin);
+  $("regForm").classList.toggle("hidden", isLogin);
+  var a = $("lt-login"); if (a) a.classList.toggle("on", isLogin);
+  var b = $("lt-reg"); if (b) b.classList.toggle("on", !isLogin);
+  window.scrollTo(0, 0);
+}
+function forgotHideAll(){
+  ["loginForm","regForm","forgotForm","resetForm"].forEach(function(id){ var el = $(id); if (el) el.classList.add("hidden"); });
+}
+function showForgot(){
+  forgotHideAll();
+  $("forgotForm").classList.remove("hidden");
+  $("forgotErr").classList.add("hidden"); $("forgotOk").classList.add("hidden");
+  window.scrollTo(0, 0);
+}
+function doForgot(){
+  $("forgotErr").classList.add("hidden"); $("forgotOk").classList.add("hidden");
+  var em = $("fEmail").value.trim();
+  if (!em) { $("forgotErr").textContent = "Укажите email"; $("forgotErr").classList.remove("hidden"); return; }
+  api("/auth/forgot", { method:"POST", body: JSON.stringify({ email: em }) })
+    .then(function(){ $("forgotOk").classList.remove("hidden"); })
+    .catch(function(e){ $("forgotErr").textContent = e.message; $("forgotErr").classList.remove("hidden"); });
+}
+var RESET_TOKEN = "";
+function showReset(tok){
+  forgotHideAll();
+  RESET_TOKEN = tok || "";
+  $("resetForm").classList.remove("hidden");
+  $("resetErr").classList.add("hidden");
+  window.scrollTo(0, 0);
+}
+function doReset(){
+  $("resetErr").classList.add("hidden");
+  var p1 = $("rPass1").value, p2 = $("rPass2").value;
+  if (p1.length < 6) { $("resetErr").textContent = "Пароль — минимум 6 символов"; $("resetErr").classList.remove("hidden"); return; }
+  if (p1 !== p2) { $("resetErr").textContent = "Пароли не совпадают"; $("resetErr").classList.remove("hidden"); return; }
+  api("/auth/reset", { method:"POST", body: JSON.stringify({ token: RESET_TOKEN, password: p1 }) })
+    .then(function(){ return boot(); })
+    .catch(function(e){ $("resetErr").textContent = e.message; $("resetErr").classList.remove("hidden"); });
+}
+
+/* P0-5/P1-7/P1-8/P0-6 + события воронки */
+function ymG(n){ if (window.ym) { try { ym(114193668, 'reachGoal', n); } catch(e){} } }
+function togglePass(){ var el = $("rPass"); if (!el) return; var show = el.type === "password"; el.type = show ? "text" : "password"; $("rPassEye").textContent = show ? "Скрыть пароль" : "Показать пароль"; }
+function afterAuth(){
+  try {
+    var next = new URLSearchParams(location.search).get("next");
+    if (next && /^\/[A-Za-z0-9\-._~\/]*$/.test(next) && next.indexOf("//") < 0) { location.href = next; return; }
+  } catch(e){}
+  restoreRfqDraft();
+}
+function selByText(id, txt){ var el = $(id); if (!el || !txt) return; var opts = el.options; for (var i = 0; i < opts.length; i++) { if (opts[i].text === txt || opts[i].value === txt) { el.value = opts[i].value; return; } } }
+function restoreRfqDraft(){
+  var d = null;
+  try { d = JSON.parse(sessionStorage.getItem("sugRfqDraft") || "null"); } catch(e){}
+  if (!d || !me) return;
+  ymG("rfq_draft_restored");
+  try { showRfq(); } catch(e){}
+  var set = function(id, val){ var el = $(id); if (el && val) el.value = val; };
+  set("nfVol", d.volume); set("nfRegion", d.region); set("nfComment", d.comment);
+  selByText("nfGrade", d.grade); selByText("nfBasis", d.basis); selByText("nfPay", d.payment);
+  var fw = $("rfqFormWrap"); if (fw) fw.classList.remove("hidden");
+  var b = document.createElement("div");
+  b.className = "banner g";
+  b.textContent = "Черновик запроса восстановлен из заявки на /rfq/ — проверьте данные и отправьте запрос компаниям площадки.";
+  var a = $("rfqView");
+  if (a) a.insertBefore(b, a.firstChild);
+  try { sessionStorage.removeItem("sugRfqDraft"); } catch(e){}
+}
+try {
+  var __regForm = $("regForm");
+  if (__regForm && !__regForm.__started) {
+    __regForm.__started = true;
+    __regForm.addEventListener("input", function __rs(){ ymG("reg_start"); __regForm.removeEventListener("input", __rs); }, true);
+  }
+} catch(e){}
+
+function doLogin(){
+  $("loginErr").classList.add("hidden");
+  api("/auth/login", { method:"POST", body: JSON.stringify({ email: $("email").value.trim(), password: $("pass").value }) })
+    .then(function(){ ymG("login_success"); return boot(); })
+    .then(function(){ afterAuth(); })
+    .catch(function(e){ ymG("login_fail"); $("loginErr").textContent = e.message; $("loginErr").classList.remove("hidden"); });
+}
+
+function inviteCode(){
+  try { return (new URLSearchParams(location.search).get("invite") || "").trim().toUpperCase(); } catch(e){ return ""; }
+}
+function applyInviteHint(){
+  var code = inviteCode(), note = $("regRoleNote");
+  if (!note) return;
+  if (code) {
+    note.innerHTML = '<b>Регистрация по приглашению</b> — код <b>' + esc(code) + '</b> принят: после регистрации кабинет откроется сразу, без очереди модерации.';
+    note.style.background = "#E9F9F1"; note.style.borderColor = "#BFE8D2";
+  }
+}
+function doRegister(){
+  $("regErr").classList.add("hidden"); $("regOk").classList.add("hidden"); $("regResend").classList.add("hidden");
+  var body = { role: "trader", invite: inviteCode(), companyName: $("rCompany").value.trim(), inn: $("rInn").value.trim(), city: $("rCity").value.trim(), name: $("rName").value.trim(), phone: $("rPhone").value.trim(), email: $("rEmail").value.trim(), password: $("rPass").value, website: ($("rSite") ? $("rSite").value.trim() : "") };
+  var checks = [
+    { f: "rCompany", ok: !!body.companyName, m: "Укажите название компании" },
+    { f: "rName", ok: !!body.name, m: "Укажите контактное лицо" },
+    { f: "rEmail", ok: /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(body.email), m: "Укажите корректный email" },
+    { f: "rInn", ok: !!body.inn && innCheckRu(body.inn.replace(/\D/g, "")), m: "ИНН: нужна 10 или 12-значная цифра с верной контрольной суммой" },
+    { f: "rPhone", ok: body.phone.replace(/\D/g, "").length === 11, m: "Телефон: 11 цифр, формат +7 (999) 123-45-67" },
+    { f: "rPass", ok: body.password.length >= 6, m: "Пароль — минимум 6 символов" },
+    { f: "rConsent", ok: !!($("rConsent") && $("rConsent").checked), m: "Нужно согласие на обработку персональных данных" }
+  ];
+  var bad = checks.filter(function(c){ return !c.ok; });
+  ["rCompany","rName","rEmail","rInn","rPhone","rPass","rConsent"].forEach(function(id){
+    var el = $(id); if (!el) return;
+    el.classList.remove("errfld"); el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby");
+  });
+  if (bad.length) {
+    bad.forEach(function(c){ var el = $(c.f); if (el) { el.classList.add("errfld"); el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", "regErr"); } });
+    $("regErr").innerHTML = "<b>Исправьте отмеченные поля:</b><br>" + bad.map(function(c){ return "• " + c.m; }).join("<br>");
+    $("regErr").classList.remove("hidden");
+    var first = $(bad[0].f); if (first) { try { first.focus(); } catch(e){} }
+    ymG("reg_error");
+    return;
+  }
+  ymG("reg_submit");
+  api("/auth/register", { method:"POST", body: JSON.stringify(body) })
+    .then(function(r){ $("regOkText").textContent = "Регистрация завершена. Открываем ваш кабинет…"; $("regOk").classList.remove("hidden"); return api("/auth/login", { method:"POST", body: JSON.stringify({ email: body.email, password: body.password }) }); })
+    .then(function(){ ymG("reg_success"); try{ history.replaceState(null, "", "/app/"); }catch(e){} return boot(); })
+    .then(function(){ afterAuth(); })
+    .catch(function(e){ ymG("reg_error"); $("regErr").textContent = e.message; $("regErr").classList.remove("hidden"); });
+}
+
+function doLogout(){ api("/auth/logout", { method:"POST" }).then(function(){ location.href = "/app/"; }); }
+
+var SITE = { siteName: "СУГТОРГ.ONLINE", contactEmail: "diamonds.open@gmail.com", phone: "", announcement: "" };
+function loadPublicSettings(){
+  return api("/settings/public").then(function(r){ SITE = r; banner(); });
+}
+
+function banner(){
+  var a = $("bannerArea");
+  var html = "";
+  if (me && me.company) {
+    var st = me.company.modStatus;
+    if (!me.company.verified && st === "pending") {
+      html += '<div class="banner a">Компания на модерации: рассылка RFQ, импорт карточек и офферы откроются после проверки площадкой.</div>';
+    } else if (st === "rejected") {
+      html += '<div class="banner r">Заявка отклонена площадкой' + (me.company.modReason ? ". Причина: " + esc(me.company.modReason) : "") + ". Свяжитесь с площадкой: " + esc(SITE.contactEmail) + '.</div>';
+    }
+    if (me.company.blocked) html += '<div class="banner r">Компания заблокирована площадкой. Работа в кабинете приостановлена.</div>';
+  }
+  if (me && me.emailVerified === false) html += '<div class="banner a">Подтвердите email: мы отправили письмо на ' + esc(me.email) + '. <button class="btn ghost sm" style="margin-left:6px" onclick="resendVerifyAuthed()">Отправить ещё раз</button></div>';
+  if (me && SITE.announcement) html += '<div class="banner a">' + esc(SITE.announcement) + "</div>";
+  a.innerHTML = html;
+}
+
+function boot(){
+  applyInviteHint();
+  return api("/auth/me").then(function(r){
+    me = r.user;
+    if (!me) { show("loginView"); if (location.hash === "#register" || inviteCode()) loginTab(false); return; }
+    $("loginView").classList.add("hidden");
+    $("logout").classList.remove("hidden");
+    $("bell").classList.remove("hidden");
+    $("mainNav").classList.remove("hidden");
+    // boot() может вызываться повторно после смены сессии — сначала прячем все ролевые вкладки
+    ["tab-lots","tab-rfq","tab-mod","tab-dash","tab-comp","tab-users","tab-alots","tab-arfqs","tab-anl","tab-bcast","tab-set"].forEach(function(t){ var el = $(t); if (el) el.classList.add("hidden"); });
+    $("tab-deals").classList.remove("hidden");
+    if (me.companyId || me.canTrade) { $("tab-rfq").classList.remove("hidden"); $("tab-lots").classList.remove("hidden"); }
+    if (me.role === "admin") ["tab-mod","tab-dash","tab-comp","tab-users","tab-alots","tab-arfqs","tab-anl","tab-inv","tab-bcast","tab-set"].forEach(function(t){ $(t).classList.remove("hidden"); });
+    renderOnboard();
+    banner();
+    loadPublicSettings();
+    refreshNf(); setInterval(refreshNf, 20000);
+    if (me.role === "admin") { showDash(); tabOn("tab-dash"); } else if (location.hash.indexOf("#/rfq") === 0 || location.hash.indexOf("#/deal/") === 0) { routeHash(); } else { showDeals(); tabOn("tab-deals"); }
+  });
+}
+
+/* ---------- запросы цен (RFQ) ---------- */
+var RFQ_STATUS = { new:["Новый",""], offers:["Есть предложения","a"], accepted:["Принят","g"], rejected:["Отклонён","r"], closed:["Закрыт",""] };
+var rfqOfferId = null, rfqCache = [];
+function showRfq(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("rfqView"); tabOn("tab-rfq");
+  loadRfq();
+}
+function toggleRfqForm(){ $("rfqFormWrap").classList.toggle("hidden"); }
+function rfqRequestRow(q){
+  var st = RFQ_STATUS[q.status] || [q.status, ""];
+  var offs = q.offers || [];
+  var best = offs.length ? offs[0] : null;
+  var canAct = q.status === "new" || q.status === "offers";
+  var rows = offs.map(function(o){
+    return '<tr class="rfq-offers"><td colspan="6" style="border-top:0">' +
+      "<b>" + esc(o.companyName || "Компания") + "</b>" + (o.companyVerified ? ' <span class="tag g">проверена</span>' : "") +
+      " · <b class=\"nw\">" + money(o.price) + "/т</b> · " + o.volume + " т" +
+      (o.basis ? " · базис: " + esc(o.basis) : "") +
+      (o.payment ? " · оплата: " + esc(o.payment) : "") +
+      (o.validUntil ? ' · <span class="muted">цена до ' + esc(o.validUntil) + "</span>" : "") +
+      (o.comment ? '<div class="muted" style="font-size:12px">' + esc(o.comment) + "</div>" : "") +
+      (canAct ? ' <button class="btn sm" style="margin-left:10px" onclick="acceptOffer(\'' + o.id + '\')">Принять оффер</button>' : "") +
+      "</td></tr>";
+  }).join("");
+  return "<tr><td><b>" + esc(q.grade) + "</b>" + (q.comment ? '<div class="muted" style="font-size:12px">' + esc(q.comment) + "</div>" : "") + "</td>" +
+    '<td class="nw">' + q.volume + " т</td>" +
+    "<td>" + esc(q.deliveryRegion || "—") + "</td>" +
+    "<td>" + (offs.length ? "предложений: " + offs.length + (best ? " · от " + money(best.price) + "/т" : "") : '<span class="muted">пока нет</span>') + "</td>" +
+    "<td><span class='tag " + st[1] + "'>" + st[0] + "</span></td>" +
+    "<td>" + (canAct ? '<button class="btn ghost sm" onclick="toggleRfqForm()">Изменить условия</button>' : "") + "</td></tr>" + rows;
+}
+function rfqIncomingRow(q){
+  var st = RFQ_STATUS[q.status] || [q.status, ""];
+  var act;
+  if (q.status === "accepted") act = '<span class="tag g">оффер принят</span>';
+  else if (q.status === "closed") act = '<span class="muted">закрыт</span>';
+  else act = '<button class="btn sm' + (q.responded ? " ghost" : "") + '" onclick="openOfferForm(\'' + q.id + '\')">' + (q.responded ? "Ответить снова" : "Ответить оффером") + "</button>" +
+    (q.myOffer ? '<div class="muted" style="font-size:12px;margin-top:4px">ваш оффер: ' + money(q.myOffer.price) + "/т</div>" : "");
+  return "<tr><td><b>" + esc(q.grade) + "</b>" + (q.comment ? '<div class="muted" style="font-size:12px">' + esc(q.comment) + "</div>" : "") + "</td>" +
+    '<td class="nw">' + q.volume + " т</td>" +
+    "<td>" + esc(q.deliveryRegion || "—") + "</td>" +
+    "<td>" + esc(q.payment || "—") + "</td>" +
+    '<td class="nw">' + esc(q.deadline || "—") + "</td>" +
+    "<td><span class='tag " + st[1] + "'>" + st[0] + "</span></td>" +
+    "<td>" + act + "</td></tr>";
+}
+function loadRfq(){
+  $("rfqBody").innerHTML = skelRows(3);
+  $("rfqInBody").innerHTML = skelRows(3);
+  api("/rfq").then(function(r){
+    var all = r.items || [];
+    rfqCache = all;
+    var mine = all.filter(function(q){ return q.side === "request"; });
+    var incoming = all.filter(function(q){ return q.side === "incoming"; });
+    $("rfqHint").textContent = "Один кабинет — обе стороны сделки. Свои запросы вы размещаете как покупатель, входящие — как поставщик. Принятый оффер становится сделкой.";
+    $("rfqToolbar").innerHTML = '<button class="btn sm" onclick="toggleRfqForm()">+ Новый запрос цен</button>';
+    $("rfqFormWrap").classList.add("hidden");
+    $("rfqHead").innerHTML = "<th>Марка</th><th>Объём</th><th>Регион</th><th>Офферы</th><th>Статус</th><th></th>";
+    $("rfqBody").innerHTML = mine.map(rfqRequestRow).join("") ||
+      '<tr><td colspan="6" class="muted">Пока нет запросов. Создайте первый — его увидят все проверенные компании площадки. ' +
+        '<button class="btn sm" style="margin-left:8px" onclick="toggleRfqForm()">+ Новый запрос цен</button></td></tr>';
+    $("rfqInHead").innerHTML = "<th>Марка</th><th>Объём</th><th>Регион</th><th>Оплата</th><th>Дедлайн</th><th>Статус</th><th></th>";
+    $("rfqInBody").innerHTML = incoming.map(rfqIncomingRow).join("") ||
+      '<tr><td colspan="7" class="muted">Входящих запросов нет. Чтобы вас находили, опубликуйте карточку лота — покупатели увидят цену и базу. ' +
+        '<button class="btn ghost sm" style="margin-left:8px" onclick="showLots()">Мои лоты</button></td></tr>';
+  }).catch(function(e){
+    $("rfqBody").innerHTML = '<tr><td colspan="6" class="err">' + esc(e.message) + "</td></tr>";
+    $("rfqInBody").innerHTML = '<tr><td colspan="7" class="err">' + esc(e.message) + "</td></tr>";
+  });
+}
+function openOfferForm(rfqId){
+  ymG("offer_view");
+  var q = null;
+  for (var i = 0; i < rfqCache.length; i++) if (rfqCache[i].id === rfqId) q = rfqCache[i];
+  rfqOfferId = rfqId;
+  $("offerCard").classList.remove("hidden");
+  $("ofOk").classList.add("hidden"); $("ofErr").classList.add("hidden");
+  $("offerRfqInfo").textContent = q ? (q.grade + " · " + q.volume + " т" + (q.deliveryRegion ? " · регион: " + q.deliveryRegion : "") + (q.payment ? " · оплата: " + q.payment : "") + (q.deadline ? " · дедлайн: " + q.deadline : "")) : "";
+  $("ofVolume").placeholder = "Объём, т" + (q ? " (запрошено " + q.volume + ")" : "");
+  ["ofPrice","ofBasis","ofPayment","ofValid","ofComment"].forEach(function(id){ $(id).value = ""; });
+  try { $("ofPrice").focus(); } catch(e){}
+  try { $("offerCard").scrollIntoView({ behavior:"smooth", block:"nearest" }); } catch(e){}
+}
+function closeOffer(){ $("offerCard").classList.add("hidden"); rfqOfferId = null; }
+function doSendOffer(){
+  ymG("offer_submit");
+  if (!rfqOfferId) return;
+  var err = $("ofErr"); err.classList.add("hidden");
+  var price = parseInt(($("ofPrice").value || "").replace(/\D/g, ""), 10) || 0;
+  if (price <= 0) { err.textContent = "Укажите цену, ₽/т"; err.classList.remove("hidden"); return; }
+  var volRaw = String($("ofVolume").value).replace(",", ".");
+  api("/rfq/" + rfqOfferId + "/offers", { method:"POST", body: JSON.stringify({
+    price: price,
+    volume: volRaw ? parseFloat(volRaw) : undefined,
+    basis: $("ofBasis").value.trim(), payment: $("ofPayment").value.trim(),
+    validUntil: $("ofValid").value.trim(), comment: $("ofComment").value.trim()
+  })}).then(function(){ closeOffer(); $("ofOk").classList.remove("hidden"); loadRfq(); })
+  .catch(function(e){ err.textContent = e.message; err.classList.remove("hidden"); });
+}
+function acceptOffer(offerId){
+  if (!window.confirm("Принять оффер и создать сделку?")) return;
+  api("/offers/" + offerId + "/accept", { method:"POST", body:"{}" })
+    .then(function(r){ if (r && r.dealId) { location.hash = "#/deal/" + r.dealId; openDeal(r.dealId); } else { showDeals(); } })
+    .catch(function(e){ alert(e.message); });
+}
+function doCreateRfq(){
+  var err = $("nfErr"); err.classList.add("hidden");
+  var volume = parseFloat(String($("nfVol").value).replace(",", ".")) || 0;
+  if (volume <= 0) { err.textContent = "Укажите объём, т"; err.classList.remove("hidden"); return; }
+  api("/rfq", { method:"POST", body: JSON.stringify({
+    grade: $("nfGrade").value, volume: volume,
+    deliveryRegion: $("nfRegion").value.trim(), basis: $("nfBasis").value,
+    payment: $("nfPay").value, deadline: $("nfDeadline").value.trim(),
+    comment: $("nfComment").value.trim()
+  })}).then(function(){
+    ["nfVol","nfRegion","nfDeadline","nfComment"].forEach(function(id){ $(id).value = ""; });
+    $("rfqFormWrap").classList.add("hidden");
+    var b = document.createElement("div"); b.className = "banner g";
+    b.textContent = "Запрос разослан проверенным компаниям площадки — офферы появятся в этой вкладке.";
+    var a = $("rfqView"); a.insertBefore(b, a.firstChild);
+    setTimeout(function(){ if (b.parentNode) b.parentNode.removeChild(b); }, 6000);
+    loadRfq();
+  }).catch(function(e){ err.textContent = e.message; err.classList.remove("hidden"); });
+}
+function routeHash(){
+  var h = location.hash || "";
+  if (!me) return;
+  if (h.indexOf("#/rfq") === 0) { showRfq(); }
+  else if (h.indexOf("#/deal/") === 0) { openDeal(h.split("/")[2]); }
+  else if (h.indexOf("#/deals") === 0) { showDeals(); tabOn("tab-deals"); }
+}
+function nfGo(el){
+  var l = el.getAttribute("data-link") || "";
+  if (!l) return;
+  if (location.hash === l) routeHash(); else location.hash = l;
+}
+
+/* ---------- сделки ---------- */
+/* ---------- онбординг: первые шаги ---------- */
+function onboardKey(){ return "sugOnboardHidden:" + ((me && me.id) || "anon"); }
+function dismissOnboard(){
+  try { localStorage.setItem(onboardKey(), String(Date.now())); } catch(e){}
+  $("onboard").classList.add("hidden");
+}
+function renderOnboard(){
+  var ob = me && me.onboarding, box = $("onboard");
+  if (!box) return;
+  var hiddenAt = 0;
+  try { hiddenAt = parseInt(localStorage.getItem(onboardKey()) || "0", 10) || 0; } catch(e){}
+  var hide = !ob || ob.complete || (hiddenAt && Date.now() - hiddenAt < 7 * 864e5);
+  box.classList.toggle("hidden", !!hide);
+  if (hide) return;
+  var actions = {
+    email: { label: "Отправить письмо", run: "resendVerify()" },
+    company: { label: "Написать площадке", run: "contactSite()" },
+    lot: { label: "Опубликовать лот", run: "showLots();setTimeout(function(){var f=$('lotFormWrap');if(f)f.classList.remove('hidden');},150)" },
+    rfq: { label: "Создать запрос", run: "showRfq();setTimeout(function(){var f=$('rfqFormWrap');if(f)f.classList.remove('hidden');},150)" }
+  };
+  $("onboardSub").textContent = "Пройдено " + ob.done + " из " + ob.total + " — один кабинет закрывает и продажу, и закупку.";
+  $("onboardSteps").innerHTML = ob.steps.map(function(st){
+    var a = actions[st.key] || null;
+    return '<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:' + (st.done ? "#F3FAF6" : "#fff") + '">' +
+      '<div style="display:flex;gap:10px;align-items:center;min-width:0">' +
+        '<span style="width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;background:' + (st.done ? "#12874F" : "var(--line2)") + ';color:' + (st.done ? "#fff" : "var(--muted)") + '">' + (st.done ? "✓" : "•") + '</span>' +
+        '<div style="min-width:0"><div style="font-weight:600;font-size:13.5px">' + esc(st.title) + '</div><div class="muted" style="font-size:12px">' + esc(st.hint) + '</div></div>' +
+      '</div>' +
+      (st.done || !a ? "" : '<button class="btn ghost sm" onclick="' + a.run + '">' + esc(a.label) + '</button>') +
+      '</div>';
+  }).join("");
+  $("onboardBar").style.width = Math.round(ob.done / ob.total * 100) + "%";
+  if ($("onboardPrefs") && !$("onboardPrefs").dataset.ready) {
+    $("onboardPrefs").dataset.ready = "1";
+    $("onboardPrefs").innerHTML = 'Напоминания об этих шагах приходят на почту. ' +
+      '<a href="#" onclick="toggleReminders();return false" style="color:var(--blue)">Отключить письма-напоминания</a>';
+  }
+}
+function toggleReminders(){
+  api("/auth/prefs", { method: "POST", body: JSON.stringify({ emailReminders: false }) })
+    .then(function(){ if ($("onboardPrefs")) $("onboardPrefs").innerHTML = "Письма-напоминания отключены. Включить обратно можно письмом в поддержку площадки."; })
+    .catch(function(e){ alert(e.message); });
+}
+function contactSite(){
+  var mail = (SITE && SITE.contactEmail) || "diamonds.open@gmail.com";
+  location.href = "mailto:" + mail + "?subject=" + encodeURIComponent("Проверка компании на СУГТОРГ.ONLINE");
+}
+
+/* ---------- приглашения (админ) ---------- */
+function showInvites(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("invView"); tabOn("tab-inv");
+  $("invOk").classList.add("hidden"); $("invErr").classList.add("hidden");
+  loadInvites();
+}
+function loadInvites(){
+  $("invBody").innerHTML = skelRows(3);
+  api("/admin/invites").then(function(r){
+    $("invBody").innerHTML = r.items.map(function(i){
+      var exp = i.expiresAt ? dt(i.expiresAt) : "бессрочно";
+      var dead = i.expiresAt && new Date(i.expiresAt).getTime() < Date.now();
+      return "<tr><td><b>" + esc(i.code) + "</b>" + (dead ? ' <span class="tag">истёк</span>' : "") +
+          (i.email ? ' <span class="tag">персональный</span>' : "") + "</td>" +
+        "<td class='muted'>" + esc(i.email || "—") + "</td>" +
+        "<td>" + esc(i.note || "—") + "</td>" +
+        "<td>" + i.usedCount + (i.maxUses ? " / " + i.maxUses : " / ∞") + "</td>" +
+        "<td class='muted'>" + esc(exp) + "</td>" +
+        "<td style='white-space:nowrap'><button class='btn ghost sm' onclick=\"copyInvite('" + esc(i.link) + "')\">Скопировать</button> " +
+        (dead ? "" : "<button class='btn warn sm' onclick=\"revokeInvite('" + esc(i.code) + "')\">Отозвать</button>") + "</td></tr>";
+    }).join("") || '<tr><td colspan="6" class="muted">Кодов пока нет — создайте первый.</td></tr>';
+    var f = r.funnel || null;
+    $("invFunnel").textContent = f
+      ? "Выдано кодов: " + f.created + " · пришло компаний: " + f.activated + " · конверсия: " + f.conversion + "%"
+        + (f.avgHoursToFirstLot !== null && f.avgHoursToFirstLot !== undefined ? " · первый лот в среднем через " + f.avgHoursToFirstLot + " ч" : "")
+      : "";
+    $("invCompanies").innerHTML = r.companies.map(function(c){
+      return "<tr><td><b>" + esc(c.name) + "</b></td><td>" + esc(c.code) + "</td><td class='muted'>" + dt(c.createdAt) + "</td></tr>";
+    }).join("") || '<tr><td colspan="3" class="muted">Пока никто не пришёл по приглашению.</td></tr>';
+  }).catch(function(e){ $("invBody").innerHTML = '<tr><td colspan="5" class="err">' + esc(e.message) + '</td></tr>'; });
+}
+function createInvite(){
+  $("invOk").classList.add("hidden"); $("invErr").classList.add("hidden");
+  var body = { action: "create", email: ($("invEmail").value || "").trim(), note: $("invNote").value.trim(), maxUses: parseInt($("invMax").value, 10) || 0, days: parseInt($("invDays").value, 10) || 14 };
+  api("/admin/invites", { method: "POST", body: JSON.stringify(body) }).then(function(r){
+    $("invLast").innerHTML = '<div style="margin-top:10px;padding:10px 12px;border:1px solid #BFE8D2;background:#E9F9F1;border-radius:8px;font-size:13px">' +
+      'Код <b>' + esc(r.code) + '</b> создан. Ссылка: <a href="' + esc(r.link) + '">' + esc(r.link) + '</a> ' +
+      '<button class="btn ghost sm" onclick="copyInvite(&quot;' + esc(r.link) + '&quot;)">Скопировать</button></div>';
+    $("invOk").textContent = "Приглашение создано"; $("invOk").classList.remove("hidden");
+    $("invNote").value = ""; $("invEmail").value = "";
+    loadInvites();
+  }).catch(function(e){ $("invErr").textContent = e.message; $("invErr").classList.remove("hidden"); });
+}
+function revokeInvite(code){
+  if (!confirm("Отозвать приглашение " + code + "?")) return;
+  api("/admin/invites", { method: "POST", body: JSON.stringify({ action: "revoke", code: code }) })
+    .then(loadInvites).catch(function(e){ alert(e.message); });
+}
+function copyInvite(link){
+  var done = function(){ try { $("invOk").textContent = "Ссылка скопирована: " + link; $("invOk").classList.remove("hidden"); } catch(e){} };
+  if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(link).then(done, function(){ prompt("Скопируйте ссылку", link); }); }
+  else { prompt("Скопируйте ссылку", link); }
+}
+
+function showDeals(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("dealsView"); tabOn("tab-deals");
+  $("dealsBody").innerHTML = skelRows(6);
+  api("/deals").then(function(r){
+    $("dealsBody").innerHTML = r.items.map(function(d){
+      return '<tr class="click" onclick="openDeal(\'' + d.id + '\')">' +
+        '<td><b>' + esc(d.number) + '</b></td>' +
+        '<td>' + esc(d.grade) + ', ' + esc(d.volume) + ' т</td>' +
+        '<td>' + money(d.price) + '/т</td>' +
+        '<td>' + esc(d.counterparty) + '</td>' +
+        '<td><span class="tag">' + esc(STATUS[d.status] || d.status) + '</span></td>' +
+        '<td class="muted">' + dt(d.createdAt) + '</td></tr>';
+    }).join("") || '<tr><td colspan="6" class="muted">Пока нет сделок. Продайте лот или создайте запрос цен — сделка появится здесь после принятого оффера. <button class="btn ghost sm" style="margin-left:8px" onclick="showRfq()">Перейти к запросам</button></td></tr>';
+  }).catch(function(e){ $("dealsBody").innerHTML = '<tr><td colspan="6" class="err">' + esc(e.message) + '</td></tr>'; });
+}
+
+function openDeal(id){
+  dealId = id;
+  show("dealView");
+  loadDeal();
+  if (chatTimer) clearInterval(chatTimer);
+  chatTimer = setInterval(loadDeal, 10000);
+}
+
+function loadDeal(){
+  api("/deals/" + dealId).then(function(r){
+    var d = r.deal;
+    $("dNum").textContent = "Сделка " + d.number;
+    $("dSub").textContent = d.grade + " · " + d.volume + " т · " + r.supplierCompany.name + (r.supplierCompany.verified ? " · проверен" : "");
+    $("dPrice").textContent = money(d.price) + "/т";
+    $("dSum").textContent = "сумма ≈ " + money(d.price * d.volume) + " с НДС";
+    $("dTerms").textContent = "Базис: " + d.basis + " · Оплата: " + d.payment + " · Создана: " + dt(d.createdAt);
+    $("dSteps").innerHTML = ORDER.map(function(s, i){
+      var idx = ORDER.indexOf(d.status);
+      var cls = i < idx ? "done" : (i === idx ? "cur" : "");
+      return '<span class="step ' + cls + '">' + STATUS[s] + "</span>";
+    }).join("");
+    var step = FLOW[d.status];
+    var act = "";
+    if (step && (me.role === "admin" || (step === "buyer" && r.me.side === "buyer") || (step === "supplier" && r.me.side === "supplier"))) {
+      act = '<button class="btn" onclick="nextStep()">Следующий шаг: ' + esc(STATUS[ORDER[ORDER.indexOf(d.status)+1]]) + "</button>";
+    } else if (step) {
+      act = '<span class="muted">Следующий шаг — за ' + (step === "buyer" ? "покупателем" : "продавцом") + "</span>";
+    } else { act = '<span class="tag g">Сделка закрыта</span>'; }
+    if (me.role === "admin") {
+      var opts = ORDER.map(function(s){ return '<option value="' + s + '"' + (s === d.status ? " selected" : "") + ">" + esc(STATUS[s]) + "</option>"; }).join("");
+      act += '<div class="row" style="align-items:center"><span class="muted">Админ:</span><select id="admStatus" style="width:auto;max-width:200px">' + opts + "</select>" +
+        '<button class="btn" onclick="admSetStatus()">Установить</button>' +
+        '<button class="btn ghost" onclick="admBack()">Шаг назад</button></div>';
+    }
+    $("dAction").innerHTML = act;
+    $("dShip").innerHTML = d.shipments.map(function(s){
+      var act = !s.done ? '<button class="btn ghost sm" onclick="shipDone(\'' + s.id + '\')">Отгружено</button>' : "";
+      return '<div style="display:flex;gap:10px;border-bottom:1px solid #EAF1F8;padding:6px 2px;font-size:13px;align-items:center">' +
+        '<span>' + esc(s.date) + "</span><span>" + esc(s.volume) + ' т</span>' +
+        '<span style="margin-left:auto"><span class="tag ' + (s.done ? "g" : "") + '">' + (s.done ? "отгружено" : "план") + "</span></span>" + act + "</div>";
+    }).join("") || '<span class="muted">Пока нет партий</span>';
+    $("dShip").innerHTML += '<div class="row" style="margin-top:8px"><input id="shipDate" type="date" style="max-width:150px"><input id="shipVol" inputmode="numeric" placeholder="объём, т" style="max-width:110px"><button class="btn ghost sm" onclick="addShipment()">Добавить партию</button></div><p class="err hidden" id="shipErr"></p>';
+    $("dDocs").innerHTML = (d.documents || []).map(function(doc){
+      return '<div style="display:flex;gap:10px;border-bottom:1px solid #EAF1F8;padding:6px 2px;font-size:13px;align-items:center">' +
+        '<a href="/api/deals/' + d.id + '/documents/' + doc.id + '" style="color:#4DA3FF;word-break:break-all">' + esc(doc.name) + "</a>" +
+        '<span class="muted" style="white-space:nowrap">' + fmtSize(doc.size) + " · " + dt(doc.at) + "</span>" +
+        (doc.mine ? '<span class="muted">— вы</span>' : "") + "</div>";
+    }).join("") || '<span class="muted">Документов пока нет</span>';
+    $("dDocs").innerHTML += '<div class="row" style="margin-top:8px"><input id="docFile" type="file" style="max-width:220px;font-size:12px"><button class="btn ghost sm" onclick="uploadDoc()">Загрузить</button></div><p class="err hidden" id="docErr"></p>';
+    $("chat").innerHTML = d.messages.map(function(m){
+      var cls = m.mine ? "me" : (m.system ? "sys" : "");
+      return '<div class="msg ' + cls + '">' + esc(m.text).replace(/\n/g, "<br>") +
+        '<div class="who">' + esc(m.system ? "Площадка" : (m.mine ? "Вы" : m.author)) + " · " + dt(m.at) + "</div></div>";
+    }).join("") || '<span class="muted">Сообщений пока нет</span>';
+    var box = $("chat"); box.scrollTop = box.scrollHeight;
+  }).catch(function(e){ $("dTerms").textContent = e.message; });
+}
+
+function fmtSize(n){
+  if (n == null) return "";
+  if (n < 1024) return n + " Б";
+  if (n < 1048576) return (n / 1024).toFixed(0) + " КБ";
+  return (n / 1048576).toFixed(1) + " МБ";
+}
+function addShipment(){
+  var err = $("shipErr"); err.classList.add("hidden");
+  var dtv = $("shipDate").value, vol = parseFloat(String($("shipVol").value).replace(",", "."));
+  if (!dtv) { err.textContent = "Укажите дату"; err.classList.remove("hidden"); return; }
+  if (!(vol > 0)) { err.textContent = "Укажите объём в тоннах"; err.classList.remove("hidden"); return; }
+  api("/deals/" + dealId + "/shipments", { method:"POST", body: JSON.stringify({ date: dtv, volume: vol }) })
+    .then(loadDeal).catch(function(e){ err.textContent = e.message; err.classList.remove("hidden"); });
+}
+function shipDone(sid){
+  api("/deals/" + dealId + "/shipments/" + sid + "/done", { method:"POST", body:"{}" })
+    .then(loadDeal).catch(function(e){ $("shipErr").textContent = e.message; $("shipErr").classList.remove("hidden"); });
+}
+function uploadDoc(){
+  var err = $("docErr"); err.classList.add("hidden");
+  var inp = $("docFile");
+  if (!inp.files || !inp.files[0]) { err.textContent = "Выберите файл"; err.classList.remove("hidden"); return; }
+  var fd = new FormData(); fd.append("file", inp.files[0]);
+  fetch("/api/deals/" + dealId + "/documents", { method:"POST", body: fd, credentials: "same-origin" })
+    .then(function(r){ return r.json().then(function(j){ if (!j.ok && j.error) throw new Error(j.error); return j; }); })
+    .then(function(){ inp.value = ""; loadDeal(); })
+    .catch(function(e){ err.textContent = e.message; err.classList.remove("hidden"); });
+}
+
+function nextStep(){
+  api("/deals/" + dealId + "/status", { method:"POST", body:"{}" }).then(loadDeal)
+    .catch(function(e){ $("dTerms").textContent = e.message; });
+}
+
+function sendMsg(){
+  var t = $("msgText").value.trim();
+  if (!t) return;
+  $("msgErr").classList.add("hidden");
+  api("/deals/" + dealId + "/messages", { method:"POST", body: JSON.stringify({ text: t }) })
+    .then(function(){ $("msgText").value = ""; loadDeal(); })
+    .catch(function(e){ $("msgErr").textContent = e.message; $("msgErr").classList.remove("hidden"); });
+}
+
+/* ---------- мои лоты ---------- */
+function showLots(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("lotsView"); tabOn("tab-lots");
+  loadLots();
+}
+function lotTag(st){
+  var m = LOT_STATUS[st] || [st, ""];
+  return '<span class="tag ' + m[1] + '">' + m[0] + "</span>";
+}
+function loadLots(){
+  $("lotsBody").innerHTML = skelRows(6);
+  api("/lots").then(function(r){
+    var items = r.items || [];
+    $("lotsStat").textContent = "карточек: " + items.length;
+    $("lotsBody").innerHTML = items.map(function(l){
+      return "<tr>" +
+        "<td><b>" + esc(l.grade) + "</b></td>" +
+        "<td>" + esc(l.base) + (l.region ? '<div class="muted">' + esc(l.region) + "</div>" : "") + "</td>" +
+        "<td class=\"nw\">" + money(l.price) + "</td>" +
+        "<td class=\"nw\">" + esc(l.volume) + "</td>" +
+        "<td class=\"nw\">" + esc(l.priceValidUntil || "—") + "</td>" +
+        "<td>" + lotTag(l.status) + (l.status === "archived" && l.modReason ? '<div class="muted" style="font-size:12px;margin-top:2px">причина отклонения: ' + esc(l.modReason) + '</div>' : "") + "</td></tr>";
+    }).join("") || '<tr><td colspan="6" class="muted">Пока нет карточек. Опубликуйте первую — марка, база, цена и объём занимают минуту.' +
+      '<div style="margin-top:10px;padding:10px 12px;border:1px dashed var(--line2);border-radius:8px;background:#F8FAFC">' +
+      '<b>Пример карточки</b> <span class="tag">пример</span><div class="muted" style="font-size:12.5px;margin-top:4px">' +
+      'СПБТ, пропан 50% · база «ГНС Тверь» · 33 900 ₽/т · 25 т · самовывоз автоцистерной · цена до 31.12</div></div>' +
+      '<button class="btn sm" style="margin-top:10px" onclick="showLotForm()">+ Опубликовать лот</button></td></tr>';
+  }).catch(function(e){ $("lotsBody").innerHTML = '<tr><td colspan="6" class="err">' + esc(e.message) + '</td></tr>'; });
+}
+
+function showLotForm(){
+  showLots();
+  setTimeout(function(){ var f = $("lotForm"); if (f && f.classList.contains("hidden")) toggleLotForm(); }, 150);
+}
+function toggleLotForm(){
+  var f = $("lotForm");
+  f.classList.toggle("hidden");
+  if (!f.classList.contains("hidden")) { try { $("lfGrade").focus(); } catch (e) {} }
+}
+function doCreateLot(){
+  $("lfErr").classList.add("hidden"); $("lfOk").classList.add("hidden");
+  var num = function(id){ return parseFloat(($(id).value || "").replace(",", ".")) || 0; };
+  var body = {
+    grade: $("lfGrade").value.trim(), base: $("lfBase").value.trim(),
+    propanePct: num("lfPropane"),
+    region: $("lfRegion").value.trim(), shipMode: $("lfShip").value,
+    price: parseInt(($("lfPrice").value || "").replace(/\D/g, ""), 10) || 0,
+    volume: num("lfVolume"), lotMin: num("lfLotMin"), lotMax: num("lfLotMax"),
+    payment: $("lfPayment").value.trim(),
+    priceValidUntil: $("lfValid").value.trim(),
+    description: $("lfDesc").value.trim()
+  };
+  var errs = [];
+  if (!body.grade) errs.push("Укажите марку СУГ");
+  if (!body.base) errs.push("Укажите базу отгрузки");
+  if (!body.price) errs.push("Укажите цену ₽/т");
+  if (errs.length) { $("lfErr").textContent = errs[0]; $("lfErr").classList.remove("hidden"); return; }
+  api("/lots", { method:"POST", body: JSON.stringify(body) })
+    .then(function(r){
+      $("lfOk").textContent = r.status === "published" ? "Карточка опубликована на доске лотов." : "Карточка отправлена на модерацию площадки — после проверки появится на доске.";
+      $("lfOk").classList.remove("hidden");
+      ["lfGrade","lfBase","lfPrice","lfVolume","lfDesc","lfPropane","lfRegion","lfLotMin","lfLotMax","lfValid"].forEach(function(id){ $(id).value = ""; });
+      loadLots();
+    })
+    .catch(function(e){ $("lfErr").textContent = e.message; $("lfErr").classList.remove("hidden"); });
+}
+function importXlsx(){
+  var input = $("xlsxFile");
+  if (!input.files || !input.files[0]) return;
+  var fd = new FormData();
+  fd.append("file", input.files[0]);
+  $("importReport").classList.remove("hidden");
+  $("importReport").innerHTML = "Загрузка…";
+  fetch(BASE + "/lots/import", { method: "POST", body: fd }).then(function(res){
+    return res.json().then(function(data){
+      var out = [];
+      if (!res.ok) { out.push('<span class="err">' + esc(data.error || "Ошибка " + res.status) + "</span>"); }
+      else {
+        out.push('<span class="okmsg">Загружено карточек: ' + data.imported + "</span>");
+        if (data.errors && data.errors.length) {
+          out.push('<div style="margin-top:6px" class="err">Ошибки построчно:</div>');
+          data.errors.forEach(function(e){ out.push('<div>Строка ' + e.row + ": " + esc(e.error) + "</div>"); });
+        }
+        loadLots();
+      }
+      $("importReport").innerHTML = out.join("");
+      input.value = "";
+    });
+  }).catch(function(e){ $("importReport").innerHTML = '<span class="err">' + esc(e.message) + "</span>"; });
+}
+
+/* ---------- модерация (админ) ---------- */
+function showMod(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("modView"); tabOn("tab-mod");
+  loadMod();
+}
+function loadMod(){
+  api("/admin/moderation").then(function(r){
+    $("modBody").innerHTML = r.companies.map(function(c){
+      return "<tr><td><b>" + esc(c.name) + "</b><div class='muted'>" + esc(c.city || "") + "</div></td>" +
+        "<td>" + esc(c.inn) + "</td>" +
+        "<td>трейдер</td>" +
+        "<td>" + esc(c.userName || c.email || "") + (c.phone ? '<div class="muted">' + esc(c.phone) + "</div>" : "") + "</td>" +
+        '<td style="white-space:nowrap">' +
+        '<button class="btn" onclick="modCompany(\'' + c.id + '\',\'approve\')">Одобрить</button> ' +
+        '<button class="btn warn" onclick="modCompany(\'' + c.id + '\',\'reject\')">Отклонить</button></td></tr>';
+    }).join("") || '<tr><td colspan="5" class="muted">Очередь пуста</td></tr>';
+    $("modLotsBody").innerHTML = r.lots.map(function(l){
+      return "<tr><td><b>" + esc(l.grade) + "</b><div class='muted'>" + esc(l.base || "") + "</div></td>" +
+        "<td>" + esc(l.companyName) + "</td>" +
+        "<td>" + money(l.price) + "</td>" +
+        "<td>" + esc(l.volume) + "</td>" +
+        '<td style="white-space:nowrap">' +
+        '<button class="btn" onclick="modLot(\'' + l.id + '\',\'approve\')">Опубликовать</button> ' +
+        '<button class="btn warn" onclick="modLot(\'' + l.id + '\',\'reject\')">Отклонить</button></td></tr>';
+    }).join("") || '<tr><td colspan="5" class="muted">Очередь пуста</td></tr>';
+  }).catch(function(e){ $("modBody").innerHTML = '<tr><td colspan="5" class="err">' + esc(e.message) + '</td></tr>'; });
+}
+function modCompany(id, action){
+  if (action === "approve" && !window.confirm("Одобрить компанию и открыть ей доступ к RFQ-рассылке и офферам?")) return;
+  var reason = action === "reject" ? (window.prompt("Причина отклонения (увидит компания):") || "") : "";
+  api("/admin/moderation", { method:"POST", body: JSON.stringify({ companyId: id, action: action, reason: reason }) })
+    .then(function(){ loadMod(); refreshNf(); })
+    .catch(function(e){ alert(e.message); });
+}
+function modLot(id, action){
+  var reason = action === "reject" ? (window.prompt("Причина отклонения карточки:") || "") : "";
+  api("/admin/moderation", { method:"POST", body: JSON.stringify({ lotId: id, action: action, reason: reason }) })
+    .then(function(){ loadMod(); })
+    .catch(function(e){ alert(e.message); });
+}
+
+/* ---------- панель владельца ---------- */
+function showDash(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("dashView"); tabOn("tab-dash"); loadDash();
+}
+function kpi(v, t){ return '<div class="kpi"><b>' + v + "</b><span>" + esc(t) + "</span></div>"; }
+function loadDash(){
+  api("/admin/stats").then(function(s){
+    $("dashKpis").innerHTML =
+      kpi(s.companies.pending, "компаний на модерации") +
+      kpi(s.companies.total, "компаний-трейдеров · " + (s.companies.traders != null ? s.companies.traders : s.companies.total)) +
+      kpi(s.lots.published, "карточек на доске") +
+      kpi(s.lots.moderation, "карточек на модерации") +
+      kpi(s.rfqs.open, "открытых RFQ") +
+      kpi(s.offers, "офферов") +
+      kpi(s.deals.total, "сделок · " + s.deals.open + " активных") +
+      kpi(s.users.total, "пользователей · " + s.users.blocked + " заблокировано");
+    $("dashDealStatus").innerHTML = ORDER.map(function(st){
+      var n = s.deals.byStatus[st] || 0;
+      return '<span class="step ' + (n > 0 ? "done" : "") + '">' + esc(STATUS[st]) + ": " + n + "</span>";
+    }).join("");
+    $("dashMoney").innerHTML = "В активных сделках: <b>" + money(s.deals.openSum) + "</b><br><span class='muted'>Закрыто сделок на " + money(s.deals.closedSum) + "</span>";
+    $("dashRecent").innerHTML = s.recent.map(function(a){
+      return '<div style="border-bottom:1px solid #EAF1F8;padding:5px 2px"><b>' + esc(a.action) + "</b> · " + esc(a.entity) +
+        '<div class="muted">' + esc(a.user) + " · " + dt(a.at) + "</div></div>";
+    }).join("") || '<span class="muted">Событий пока нет</span>';
+  }).catch(function(e){ $("dashKpis").innerHTML = '<span class="err">' + esc(e.message) + "</span>"; });
+}
+
+/* -- компании -- */
+var compOpen = null;
+function showAdminCompanies(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("compView"); tabOn("tab-comp"); loadAdminCompanies();
+}
+function compTag(c){
+  if (c.blocked) return '<span class="tag r">Заблокирована</span>';
+  if (c.modStatus === "pending") return '<span class="tag a">На модерации</span>';
+  if (c.modStatus === "rejected") return '<span class="tag r">Отклонена</span>';
+  return '<span class="tag g">Работает</span>';
+}
+function loadAdminCompanies(){
+  api("/admin/companies?status=" + $("compStatus").value + "&q=" + encodeURIComponent($("compQ").value.trim())).then(function(r){
+    $("compStat").textContent = "компаний: " + r.items.length;
+    $("compBody").innerHTML = r.items.map(function(c){
+      var acts = "";
+      if (c.modStatus === "pending") acts += '<button class="btn" onclick="companyAction(\'' + c.id + '\',\'approve\')">Одобрить</button> ';
+      if (c.blocked) acts += '<button class="btn ghost" onclick="companyAction(\'' + c.id + '\',\'unblock\')">Разблок</button>';
+      else acts += '<button class="btn warn" onclick="companyAction(\'' + c.id + '\',\'block\')">Блок</button>';
+      return '<tr class="click" onclick="openCompany(\'' + c.id + '\')"><td><b>' + esc(c.name) + "</b>" +
+        (c.city ? '<div class="muted">' + esc(c.city) + (c.region ? ", " + esc(c.region) : "") + "</div>" : "") + "</td>" +
+        "<td>" + esc(c.inn || "—") + "</td><td>трейдер</td>" +
+        "<td class='muted'>" + c.users + " юз · " + c.lots + " лотов · " + c.deals + " сделок</td>" +
+        "<td>" + compTag(c) + "</td>" +
+        '<td style="white-space:nowrap" onclick="event.stopPropagation()">' + acts + "</td></tr>";
+    }).join("") || '<tr><td colspan="6" class="muted">Ничего не найдено</td></tr>';
+  }).catch(function(e){ $("compBody").innerHTML = '<tr><td colspan="6" class="err">' + esc(e.message) + "</td></tr>"; });
+}
+function hideDetail(){ $("compDetail").classList.add("hidden"); compOpen = null; }
+function openCompany(id){
+  compOpen = id;
+  api("/admin/companies/" + id).then(function(r){
+    var c = r.company;
+    var html = '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2>' + esc(c.name) + " " + compTag(c) + "</h2>" +
+      '<p class="muted">Трейдер' + (c.city ? " · " + esc(c.city) : "") +
+      " · ИНН " + esc(c.inn || "—") + " · рейтинг " + esc(c.rating) + " · в системе с " + dt(c.createdAt) +
+      (c.contactPerson ? " · контактное лицо: " + esc(c.contactPerson) : "") + (c.phone ? " · тел: " + esc(c.phone) : "") + (c.website ? " · сайт: " + esc(c.website) : "") +
+      (c.modReason ? " · причина: " + esc(c.modReason) : "") + "</p></div>" +
+      '<div style="white-space:nowrap"><button class="btn ghost" onclick="companyEdit(\'' + c.id + '\')">Изменить</button> ' +
+      '<button class="btn warn" onclick="companyAction(\'' + c.id + '\',\'delete\')">Удалить</button> ' +
+      '<button class="btn ghost" onclick="hideDetail()">Скрыть</button></div></div>';
+    html += "<h2>Пользователи</h2><table><thead><tr><th>Имя / email</th><th>Роль</th><th>Статус</th><th></th></tr></thead><tbody>" +
+      (r.users.map(function(u){
+        var ro = '<select onchange="userRoleSet(\'' + u.id + '\', this.value)" style="width:auto;max-width:150px">' +
+          '<option value="trader"' + (u.role === "trader" || u.role === "buyer" || u.role === "supplier" ? " selected" : "") + ">Трейдер</option>" +
+          '<option value="admin"' + (u.role === "admin" ? " selected" : "") + ">Админ</option></select>";
+        return "<tr><td>" + esc(u.name || "—") + '<div class="muted">' + esc(u.email) + (u.emailVerified === false ? ' <span class="tag a">✉ не подтв.</span>' : ' <span class="tag g">✓ email</span>') + (u.phone ? " · " + esc(u.phone) : "") + "</div></td>" +
+          "<td>" + ro + "</td>" +
+          "<td>" + (u.status === "blocked" ? '<span class="tag r">Заблокирован</span>' : '<span class="tag g">Активен</span>') + "</td>" +
+          '<td style="white-space:nowrap">' + (u.emailVerified === false ? '<button class="btn ghost sm" onclick="userVerifyEmail(\'' + u.id + '\')">Подтв. email</button> ' : "") + '<button class="btn ghost sm" onclick="userAction(\'' + u.id + '\',\'password\')">Пароль</button> ' +
+          (u.status === "blocked" ? '<button class="btn ghost sm" onclick="userAction(\'' + u.id + '\',\'unblock\')">Разблок</button>' : '<button class="btn warn sm" onclick="userAction(\'' + u.id + '\',\'block\')">Блок</button>') +
+          "</td></tr>";
+      }).join("") || '<tr><td colspan="4" class="muted">Нет пользователей</td></tr>') + "</tbody></table>";
+    html += "<h2>Карточки (" + r.lots.length + ")</h2><div>" +
+      (r.lots.map(function(l){ return '<span class="tag" style="margin:2px">' + esc(l.grade) + " · " + money(l.price) + " · " + esc(l.status) + "</span>"; }).join(" ") || '<span class="muted">Нет карточек</span>') + "</div>";
+    html += "<h2>Сделки (" + r.deals.length + ")</h2><div>" +
+      (r.deals.map(function(d2){ return '<span class="tag" style="margin:2px">' + esc(d2.number) + " · " + esc(STATUS[d2.status] || d2.status) + "</span>"; }).join(" ") || '<span class="muted">Нет сделок</span>') + "</div>";
+    $("compDetail").innerHTML = html;
+    $("compDetail").classList.remove("hidden");
+  }).catch(function(e){ $("compDetail").innerHTML = '<span class="err">' + esc(e.message) + "</span>"; $("compDetail").classList.remove("hidden"); });
+}
+function companyAction(id, action){
+  if (action === "delete" && !window.confirm("Удалить компанию со всеми пользователями и карточками? Отменить нельзя.")) return;
+  if (action === "block" && !window.confirm("Заблокировать компанию? Пользователи не смогут войти в кабинет.")) return;
+  if (action === "approve" && !window.confirm("Одобрить компанию и открыть ей доступ к RFQ-рассылке и офферам?")) return;
+  var body = { action: action, reason: action === "reject" ? (window.prompt("Причина отклонения (увидит компания):") || "") : "" };
+  api("/admin/companies/" + id, { method:"POST", body: JSON.stringify(body) })
+    .then(function(){ loadAdminCompanies(); if (compOpen === id) openCompany(id); refreshNf(); })
+    .catch(function(e){ alert(e.message); });
+}
+function companyEdit(id){
+  api("/admin/companies/" + id).then(function(r){
+    var c = r.company;
+    var name = window.prompt("Название:", c.name); if (name === null) return;
+    var city = window.prompt("Город:", c.city || ""); if (city === null) return;
+    var region = window.prompt("Регион (ФО):", c.region || ""); if (region === null) return;
+    var inn = window.prompt("ИНН:", c.inn || ""); if (inn === null) return;
+    var rating = window.prompt("Рейтинг 0–5:", c.rating); if (rating === null) return;
+    var body = { action: "update", name: name.trim() || c.name, city: city.trim(), region: region.trim(), inn: inn.trim(), rating: parseFloat(rating) || 0 };
+    api("/admin/companies/" + id, { method:"POST", body: JSON.stringify(body) })
+      .then(function(){ loadAdminCompanies(); openCompany(id); })
+      .catch(function(e){ alert(e.message); });
+  });
+}
+
+/* -- пользователи -- */
+function showAdminUsers(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("usersView"); tabOn("tab-users"); loadAdminUsers();
+}
+function loadAdminUsers(){
+  api("/admin/users?q=" + encodeURIComponent($("userQ").value.trim()) + "&role=" + $("userRole").value + "&status=" + $("userStatus").value).then(function(r){
+    $("usersBody").innerHTML = r.items.map(function(u){
+      var ro = '<select onchange="userRoleSet(\'' + u.id + '\', this.value)" style="width:auto;max-width:140px">' +
+        '<option value="trader"' + (u.role === "trader" || u.role === "buyer" || u.role === "supplier" ? " selected" : "") + ">Трейдер</option>" +
+        '<option value="admin"' + (u.role === "admin" ? " selected" : "") + ">Админ</option></select>";
+      return "<tr><td><b>" + esc(u.name || "—") + '</b><div class="muted">' + esc(u.email) + (u.emailVerified === false ? ' <span class="tag a">✉ не подтв.</span>' : ' <span class="tag g">✓ email</span>') + "</div></td>" +
+        "<td>" + ro + "</td><td>" + esc(u.companyName || "—") + "</td>" +
+        "<td>" + (u.status === "blocked" ? '<span class="tag r">Заблокирован</span>' : '<span class="tag g">Активен</span>') + "</td>" +
+        '<td style="white-space:nowrap">' + (u.emailVerified === false ? '<button class="btn ghost sm" onclick="userVerifyEmail(\'' + u.id + '\')">Подтв. email</button> ' : "") + '<button class="btn ghost sm" onclick="userAction(\'' + u.id + '\',\'password\')">Пароль</button> ' +
+        (u.status === "blocked" ? '<button class="btn ghost sm" onclick="userAction(\'' + u.id + '\',\'unblock\')">Разблок</button>' : '<button class="btn warn sm" onclick="userAction(\'' + u.id + '\',\'block\')">Блок</button>') +
+        ' <button class="btn warn sm" onclick="userAction(\'' + u.id + '\',\'delete\')">Удалить</button></td></tr>';
+    }).join("") || '<tr><td colspan="5" class="muted">Ничего не найдено</td></tr>';
+  }).catch(function(e){ $("usersBody").innerHTML = '<tr><td colspan="5" class="err">' + esc(e.message) + "</td></tr>"; });
+}
+function userAction(id, action){
+  if (action === "password") {
+    var p = window.prompt("Новый пароль (мин. 6 символов):"); if (!p) return;
+    api("/admin/users/" + id, { method:"POST", body: JSON.stringify({ action: "password", password: p }) })
+      .then(function(){ alert("Пароль изменён"); if (compOpen) openCompany(compOpen); })
+      .catch(function(e){ alert(e.message); });
+    return;
+  }
+  if ((action === "block" || action === "delete") && !window.confirm(action === "block" ? "Заблокировать пользователя? Вход будет закрыт." : "Удалить пользователя? Отменить нельзя.")) return;
+  api("/admin/users/" + id, { method:"POST", body: JSON.stringify({ action: action }) })
+    .then(function(){ loadAdminUsers(); if (compOpen) openCompany(compOpen); })
+    .catch(function(e){ alert(e.message); });
+}
+function userRoleSet(id, role){
+  api("/admin/users/" + id, { method:"POST", body: JSON.stringify({ action: "role", role: role }) })
+    .then(function(){ loadAdminUsers(); if (compOpen) openCompany(compOpen); })
+    .catch(function(e){ alert(e.message); loadAdminUsers(); if (compOpen) openCompany(compOpen); });
+}
+function userCreate(){
+  var email = window.prompt("Email нового пользователя:"); if (!email) return;
+  var p = window.prompt("Пароль (мин. 6):"); if (!p) return;
+  var name = window.prompt("Имя (можно пусто):"); if (name === null) name = "";
+  var role = window.prompt("Роль: trader / admin:", "trader"); if (!role) return;
+  api("/admin/users", { method:"POST", body: JSON.stringify({ email: email.trim(), password: p, name: name, role: role.trim() }) })
+    .then(function(){ loadAdminUsers(); }).catch(function(e){ alert(e.message); });
+}
+
+/* -- лоты -- */
+function showAdminLots(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("alotsView"); tabOn("tab-alots"); loadAdminLots();
+}
+function loadAdminLots(){
+  api("/admin/lots?status=" + $("alotsStatus").value + "&q=" + encodeURIComponent($("alotsQ").value.trim())).then(function(r){
+    $("alotsStat").textContent = "карточек: " + r.items.length;
+    $("alotsBody").innerHTML = r.items.map(function(l){
+      var acts = "";
+      if (l.status !== "published") acts += '<button class="btn" onclick="lotAction(\'' + l.id + '\',\'publish\')">Опубликовать</button> ';
+      if (l.status !== "suspended") acts += '<button class="btn ghost" onclick="lotAction(\'' + l.id + '\',\'suspend\')">Стоп</button> ';
+      if (l.status !== "archived") acts += '<button class="btn ghost" onclick="lotAction(\'' + l.id + '\',\'archive\')">В архив</button> ';
+      acts += '<button class="btn ghost" onclick="lotEdit(\'' + l.id + '\')">Правка</button> <button class="btn warn" onclick="lotAction(\'' + l.id + '\',\'delete\')">Удалить</button>';
+      return "<tr><td><b>" + esc(l.grade) + "</b><div class='muted'>" + esc(l.base || "") + (l.region ? ", " + esc(l.region) : "") + "</div></td>" +
+        "<td>" + esc(l.companyName || "—") + "</td><td>" + money(l.price) + "</td><td>" + esc(l.volume) + "</td>" +
+        "<td>" + lotTag(l.status) + '</td><td style="white-space:nowrap">' + acts + "</td></tr>";
+    }).join("") || '<tr><td colspan="6" class="muted">Ничего не найдено</td></tr>';
+  }).catch(function(e){ $("alotsBody").innerHTML = '<tr><td colspan="6" class="err">' + esc(e.message) + "</td></tr>"; });
+}
+function lotAction(id, action){
+  if (action === "delete" && !window.confirm("Удалить карточку безвозвратно?")) return;
+  var body = { action: action };
+  if (action === "suspend") body.reason = window.prompt("Причина приостановки (увидит компания):") || "";
+  api("/admin/lots/" + id, { method:"POST", body: JSON.stringify(body) })
+    .then(loadAdminLots).catch(function(e){ alert(e.message); });
+}
+function lotEdit(id){
+  var price = window.prompt("Новая цена ₽/т:"); if (price === null) return;
+  var vol = window.prompt("Доступный объём, т (можно пусто — не менять):"); if (vol === null) return;
+  var body = { action: "update", price: parseInt(price, 10) || 0 };
+  if (vol !== "") body.volume = parseFloat(vol) || 0;
+  api("/admin/lots/" + id, { method:"POST", body: JSON.stringify(body) })
+    .then(loadAdminLots).catch(function(e){ alert(e.message); });
+}
+
+/* -- RFQ -- */
+function showAdminRfqs(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("arfqsView"); tabOn("tab-arfqs"); loadAdminRfqs();
+}
+function loadAdminRfqs(){
+  api("/admin/rfqs?status=" + $("arfqsStatus").value).then(function(r){
+    $("arfqsBody").innerHTML = r.items.map(function(q){
+      var st = q.status === "accepted" ? ["g", "Принят"] : (q.status === "closed" ? ["r", "Закрыт"] : (q.status === "offers" ? ["a", "Есть офферы"] : ["", "Новый"]));
+      return "<tr><td><b>" + esc(q.grade) + ", " + esc(q.volume) + ' т</b><div class="muted">' + esc(q.deliveryRegion || "—") + " · до " + esc(q.deadline || "—") + "</div></td>" +
+        "<td>" + esc(q.buyer) + "</td><td>" + q.offers + "</td><td><span class='tag " + st[0] + "'>" + st[1] + "</span></td>" +
+        "<td class='muted'>" + dt(q.createdAt) + "</td>" +
+        '<td style="white-space:nowrap"><button class="btn ghost" onclick="rfqAction(\'' + q.id + '\',\'close\')">Закрыть</button> ' +
+        '<button class="btn warn" onclick="rfqAction(\'' + q.id + '\',\'delete\')">Удалить</button></td></tr>';
+    }).join("") || '<tr><td colspan="6" class="muted">Пока нет запросов</td></tr>';
+  }).catch(function(e){ $("arfqsBody").innerHTML = '<tr><td colspan="6" class="err">' + esc(e.message) + "</td></tr>"; });
+}
+function rfqAction(id, action){
+  if (action === "delete" && !window.confirm("Удалить запрос вместе с офферами?")) return;
+  api("/admin/rfqs/" + id, { method:"POST", body: JSON.stringify({ action: action }) })
+    .then(loadAdminRfqs).catch(function(e){ alert(e.message); });
+}
+
+/* -- сделки: админ-контролы -- */
+function admSetStatus(){
+  api("/admin/deals/" + dealId, { method:"POST", body: JSON.stringify({ action: "setStatus", status: $("admStatus").value }) })
+    .then(loadDeal).catch(function(e){ alert(e.message); });
+}
+function admBack(){
+  api("/admin/deals/" + dealId, { method:"POST", body: JSON.stringify({ action: "back" }) })
+    .then(loadDeal).catch(function(e){ alert(e.message); });
+}
+
+/* -- аналитика (админ) -- */
+function showAnalytics(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("analyticsView"); tabOn("tab-anl");
+  loadAnalytics();
+}
+function anlCard(label, val){
+  return '<div style="background:#F4F8FC;border:1px solid #EAF1F8;border-radius:10px;padding:12px 14px"><div style="font-size:12px;color:#5B7A99">' + esc(label) + '</div><div style="font-size:22px;font-weight:700;color:#0B2440">' + val + "</div></div>";
+}
+function loadAnalytics(){
+  api("/admin/analytics").then(function(r){
+    var f = r.funnel;
+    $("anlFunnel").innerHTML = [["Пользователи", f.users], ["Компании проверены", f.companiesVerified], ["На модерации", f.companiesPending], ["RFQ", f.rfqs], ["Офферы", f.offers], ["Сделки", f.deals], ["Закрыто сделок", f.dealsClosed]]
+      .map(function(s){ return anlCard(s[0], s[1]); }).join("");
+    $("anlMetrics").innerHTML = [["MAU за 30 дней", r.mau30], ["RFQ → оффер, ч", r.avgHoursRfqToOffer == null ? "—" : r.avgHoursRfqToOffer], ["RFQ → сделка, ч", r.avgHoursRfqToDeal == null ? "—" : r.avgHoursRfqToDeal], ["Средняя цена сделки, ₽/т", r.avgDealPrice == null ? "—" : money(r.avgDealPrice)], ["Объём сделок, т", r.dealVolumeTotal == null ? "—" : r.dealVolumeTotal]]
+      .map(function(s){ return anlCard(s[0], s[1]); }).join("");
+    $("anlStatus").innerHTML = Object.keys(r.dealsByStatus).map(function(k){ return '<span class="tag" style="margin:2px">' + esc(STATUS[k] || k) + ": " + r.dealsByStatus[k] + "</span>"; }).join(" ") || '<span class="muted">Сделок пока нет</span>';
+    $("anlLots").innerHTML = Object.keys(r.lotsByStatus).map(function(k){ var lt = LOT_STATUS[k] || [k, ""]; return '<span class="tag ' + lt[1] + '" style="margin:2px">' + esc(lt[0]) + ": " + r.lotsByStatus[k] + "</span>"; }).join(" ") || '<span class="muted">Лотов пока нет</span>';
+  }).catch(function(e){ $("anlErr").textContent = e.message; $("anlErr").classList.remove("hidden"); });
+}
+
+/* -- рассылка -- */
+function showBcast(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("bcastView"); tabOn("tab-bcast");
+  $("bcResult").classList.add("hidden");
+  bcAudChange();
+}
+function bcAudChange(){
+  var a = $("bcAud").value, sel = $("bcTarget");
+  if (a !== "company" && a !== "user") { sel.classList.add("hidden"); sel.innerHTML = ""; return; }
+  sel.classList.remove("hidden");
+  if (a === "company") {
+    api("/admin/companies").then(function(r){
+      sel.innerHTML = r.items.map(function(c){ return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("");
+    });
+  } else {
+    api("/admin/users").then(function(r){
+      sel.innerHTML = r.items.map(function(u){ return '<option value="' + u.id + '">' + esc(u.name || u.email) + " · " + esc(u.email) + "</option>"; }).join("");
+    });
+  }
+}
+function sendBcast(){
+  var payload = { audience: $("bcAud").value, title: $("bcTitle").value.trim(), body: $("bcBody").value.trim(), link: $("bcLink").value.trim() || "#/", email: $("bcEmail").checked };
+  if (payload.audience === "company") payload.companyId = $("bcTarget").value;
+  if (payload.audience === "user") payload.userId = $("bcTarget").value;
+  $("bcResult").classList.add("hidden");
+  api("/admin/broadcast", { method:"POST", body: JSON.stringify(payload) }).then(function(r){
+    $("bcResult").textContent = "Отправлено уведомлений: " + r.sent + (r.emailed ? ", письмами: " + r.emailed : "");
+    $("bcResult").className = "okmsg"; $("bcResult").classList.remove("hidden");
+  }).catch(function(e){
+    $("bcResult").textContent = e.message; $("bcResult").className = "err"; $("bcResult").classList.remove("hidden");
+  });
+}
+
+/* -- настройки + аудит -- */
+function showSettings(){
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+  show("setView"); tabOn("tab-set"); loadSettings();
+}
+function loadSettings(){
+  api("/admin/settings").then(function(r){
+    var s = r.settings;
+    $("sName").value = s.siteName; $("sEmail").value = s.contactEmail;
+    $("sPartner").value = s.partnerApiKey || ""; $("sPhone").value = s.phone;
+    $("sAuto").value = s.lotsAutoPublish === "1" ? "1" : "0"; $("sAnn").value = s.announcement;
+  });
+  api("/admin/audit?limit=40").then(function(r){
+    $("auditList").innerHTML = r.items.map(function(a){
+      return '<div style="border-bottom:1px solid #EAF1F8;padding:5px 2px"><b>' + esc(a.action) + "</b> · " + esc(a.entity) + " · " + esc(a.user || "") +
+        (a.meta && a.meta !== "{}" ? ' <span class="muted">' + esc(a.meta) + "</span>" : "") +
+        '<div class="muted">' + dt(a.at) + "</div></div>";
+    }).join("") || '<span class="muted">Журнал пуст</span>';
+  });
+}
+function testMail(){
+  $("mailOk").classList.add("hidden"); $("mailErr").classList.add("hidden");
+  api("/admin/mail-test", { method: "POST", body: JSON.stringify({}) }).then(function(r){
+    $("mailOk").textContent = "Письмо отправлено на " + r.to + ". Проверьте «Входящие» и «Спам».";
+    $("mailOk").classList.remove("hidden");
+  }).catch(function(e){ $("mailErr").textContent = e.message; $("mailErr").classList.remove("hidden"); });
+}
+function saveSettings(){
+  api("/admin/settings", { method:"POST", body: JSON.stringify({
+    siteName: $("sName").value.trim(), contactEmail: $("sEmail").value.trim(), phone: $("sPhone").value.trim(),
+    lotsAutoPublish: $("sAuto").value, announcement: $("sAnn").value, partnerApiKey: $("sPartner").value.trim() }) })
+    .then(function(){
+      $("setOk").classList.remove("hidden");
+      setTimeout(function(){ $("setOk").classList.add("hidden"); }, 3000);
+      loadPublicSettings();
+    })
+    .catch(function(e){ alert(e.message); });
+}
+
+/* ---------- уведомления ---------- */
+function refreshNf(){
+  if (!me) return;
+  api("/notifications").then(function(r){
+    var dot = $("bellDot");
+    if (r.unread > 0) { dot.textContent = r.unread; dot.classList.remove("hidden"); }
+    else dot.classList.add("hidden");
+    $("nfList").innerHTML = r.items.map(function(n){
+      return '<div class="nf"' + (n.link ? ' data-link="' + esc(n.link) + '" onclick="nfGo(this)"' : "") + ' ' + (n.read ? "" : 'style="font-weight:600"') + ">" + esc(n.title) +
+        '<div class="muted">' + esc(n.body) + " · " + dt(n.createdAt) + "</div></div>";
+    }).join("") || '<div class="muted">Пока нет уведомлений</div>';
+  });
+}
+function toggleNf(){
+  $("nfCard").classList.toggle("hidden");
+  if (!$("nfCard").classList.contains("hidden")) {
+    api("/notifications", { method:"POST", body:"{}" }).then(refreshNf);
+  }
+}
+
+window.addEventListener("hashchange", routeHash);
+if (location.hash.indexOf('#reset=') === 0) { setTimeout(function(){ try { showReset(decodeURIComponent(location.hash.slice(7))); } catch(e) {} }, 100); } else { boot(); }

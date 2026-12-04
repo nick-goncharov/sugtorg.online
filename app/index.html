@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Кабинет сделок — СУГТОРГ.ONLINE (MVP)</title>
+<style>
+  
+  
+  :root { --blue:#155E9C; --dark:#0B2440; --ink:#10243E; --muted:#5A7184; --line:#D8E3EF; --line2:#EAF1F8; --bg:#F4F8FC; --green:#0E8A50; --amber:#B54708; --red:#B42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14.5px/1.55 "Golos Text","Golos Fallback",Arial,sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 16px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header .logo { font-weight:700; color:var(--dark); text-decoration:none; font-size:15px; }
+  .sp { flex:1; }
+  .tab { background:none; border:0; padding:11px 10px; font-size:14px; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+  .tab.on { color:var(--blue); border-bottom-color:var(--blue); font-weight:600; }
+  .btn { border:0; border-radius:10px; padding:11px 16px; font-weight:600; font-size:14px; cursor:pointer; background:var(--blue); color:#fff; min-height:42px; display:inline-flex; align-items:center; justify-content:center; line-height:1.15; }
+  .btn:hover { background:#0F4E80; }
+  .btn.ghost { background:#fff; color:var(--blue); border:1px solid var(--line); }
+  .btn.warn { background:#fff; color:var(--red); border:1px solid #E4C4C0; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.sm { padding:6px 12px; font-size:13px; min-height:34px; }
+@font-face{font-family:"Golos Text";font-style:normal;font-weight:400 700;font-display:swap;src:url("/assets/2026/fonts/golos.woff2") format("woff2")}@font-face{font-family:"Golos Fallback";src:local("Arial"),local("Liberation Sans"),local("Helvetica Neue"),local("Helvetica");size-adjust:102.2%;ascent-override:98%;descent-override:22%;line-gap-override:0%;}
+  @media (max-width:759px){ .btn.sm { min-height:44px; } }
+  .w100 { width:100%; }
+  @media (min-width:760px){ #lotForm .w100, #offerForm .w100 { width:auto; min-width:280px; } }
+  tr.rfq-offers td { background:var(--line2); }
+  .nf[data-link] { cursor:pointer; }
+  .rfq-detail td { padding-top:0; }
+  .wrap { max-width:1080px; margin:0 auto; padding:16px; }
+  .card { background:#fff; border:1px solid #DCE7F2; border-radius:12px; padding:18px; margin-bottom:14px; overflow-x:auto; }
+  h1, h2 { font-size:20px; color:var(--dark); margin:0 0 4px; }
+  h2 { font-size:15px; color:var(--dark); margin:0 0 10px; }
+  .muted { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-weight:600; font-size:12px; border-bottom:1px solid var(--line2); padding:6px 8px; }
+  td { border-bottom:1px solid var(--line2); padding:8px; vertical-align:top; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:#F7FAFD; }
+  .tag { display:inline-block; padding:3px 9px; border-radius:7px; font-size:12px; background:#F0F5FA; color:var(--ink); white-space:nowrap; }
+  .tag.g { background:#E9F9F1; color:var(--green); }
+  .tag.a { background:#FDF3E6; color:var(--amber); }
+  .tag.r { background:#FBEAE8; color:var(--red); }
+  .chat { height:340px; overflow-y:auto; background:#FBFDFF; border:1px solid var(--line2); border-radius:6px; padding:10px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:86%; padding:7px 11px; border-radius:10px; border:1px solid var(--line); background:#fff; }
+  .msg.me { align-self:flex-end; background:var(--blue); border-color:var(--blue); color:#fff; }
+  .msg.sys { background:#EAF2FA; }
+  .msg .who { font-size:11.5px; color:var(--muted); margin-top:3px; }
+  .msg.me .who { color:#D7E7F5; }
+  .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  input, select, textarea { border:1px solid var(--line); border-radius:10px; padding:11px 12px; font-size:14px; font-family:inherit; width:100%; background:#fff; min-height:42px; }
+  .fgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .fgrid .full { grid-column:1 / -1; }
+  @media (max-width: 640px) { .fgrid { grid-template-columns:1fr; } }
+  .err { color:var(--red); font-size:13px; }
+  .okmsg { color:var(--green); font-size:13px; }
+  .steps { display:flex; gap:4px; flex-wrap:wrap; margin:8px 0 2px; }
+  .step { font-size:12px; padding:4px 9px; border-radius:10px; background:#F0F5FA; color:var(--muted); }
+  .step.done { background:#E9F9F1; color:var(--green); }
+  .step.cur { background:var(--blue); color:#fff; }
+  .skel { display:block; height:12px; border-radius:6px; background:linear-gradient(90deg,#EDF3F9 25%,#F7FAFD 37%,#EDF3F9 63%); background-size:400% 100%; animation:sk 1.2s ease-in-out infinite; }
+  @keyframes sk { 0% { background-position:100% 50%; } 100% { background-position:0 50%; } }
+  @media (prefers-reduced-motion: reduce) { .skel { animation:none; } }
+  .bell { position:relative; }
+  .bell .dot { position:absolute; top:-6px; right:-8px; background:#D92D20; color:#fff; border-radius:9px; font-size:10px; padding:1px 5px; }
+  .nf { border-bottom:1px solid var(--line2); padding:8px 4px; font-size:13px; }
+  .grid2 { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:14px; align-items:start; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns:1fr; } }
+  .hidden { display:none; }
+  #mainNav { display:flex; gap:6px; flex-wrap:nowrap; overflow-x:auto; min-width:0; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+  #mainNav.hidden { display:none; }
+  a { color:var(--blue); }
+  :focus { outline:none; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; border-radius:4px; }
+  .tab:focus-visible { outline-offset:-2px; }
+  th { white-space:nowrap; }
+  td.nw, .nw { white-space:nowrap; }
+  table, .kpi b { font-variant-numeric:tabular-nums; }
+  .flab { display:block; font-size:12.5px; font-weight:600; color:var(--muted); margin:10px 0 4px; }
+  @media (max-width: 640px) {
+    .btn, .tab, input, select, textarea { min-height:44px; }
+    .btn { font-size:15px; }
+    input, select, textarea { font-size:16px; }
+    #mainNav { flex-wrap:nowrap; overflow-x:auto; gap:4px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+    #mainNav::-webkit-scrollbar { display:none; }
+    .wrap { padding:12px; }
+    .card { padding:14px 12px; }
+  }
+  .banner { border-radius:8px; padding:10px 14px; font-size:13px; margin-bottom:14px; }
+  .banner.a { background:#FDF3E6; border:1px solid #F1D9B8; color:var(--amber); }
+  .banner.r { background:#FBEAE8; border:1px solid #EFC6C1; color:var(--red); }
+  .report { background:#FBFDFF; border:1px solid var(--line2); border-radius:6px; padding:10px; font-size:12.5px; max-height:180px; overflow-y:auto; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .kpi { background:#FBFDFF; border:1px solid var(--line2); border-radius:8px; padding:10px 12px; }
+  .kpi b { display:block; font-size:18px; color:var(--dark); }
+  .kpi span { font-size:11.5px; color:var(--muted); }
+  .toolbar select, .toolbar input { width:auto; max-width:240px; }
+.errfld{border-color:#B42318!important;background:#FFF7F7!important}
+#regErr b{color:#B42318}
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="/">СУГТОРГ.ONLINE</a>
+  <a class="tab" href="/" style="text-decoration:none">← Доска лотов</a>
+  <nav id="mainNav" class="hidden">
+    <button class="tab hidden" id="tab-dash" onclick="showDash()">Дашборд</button>
+    <button class="tab" id="tab-deals" onclick="showDeals()">Сделки</button>
+    <button class="tab hidden" id="tab-rfq" onclick="showRfq()">Запросы цен</button>
+    <button class="tab hidden" id="tab-lots" onclick="showLots()">Мои лоты</button>
+    <button class="tab hidden" id="tab-mod" onclick="showMod()">Модерация</button>
+    <button class="tab hidden" id="tab-comp" onclick="showAdminCompanies()">Компании</button>
+    <button class="tab hidden" id="tab-users" onclick="showAdminUsers()">Пользователи</button>
+    <button class="tab hidden" id="tab-alots" onclick="showAdminLots()">Лоты</button>
+    <button class="tab hidden" id="tab-arfqs" onclick="showAdminRfqs()">RFQ</button>
+    <button class="tab hidden" id="tab-anl" onclick="showAnalytics()">Аналитика</button>
+    <button class="tab hidden" id="tab-inv" onclick="showInvites()">Приглашения</button>
+    <button class="tab hidden" id="tab-bcast" onclick="showBcast()">Рассылка</button>
+    <button class="tab hidden" id="tab-set" onclick="showSettings()">Настройки</button>
+  </nav>
+  <span class="sp"></span>
+  <button class="btn ghost bell hidden" id="bell" onclick="toggleNf()">Уведомления<span class="dot hidden" id="bellDot"></span></button>
+  <button class="btn ghost hidden" id="logout" onclick="doLogout()">Выйти</button>
+</header>
+<main class="wrap">
+  <div id="bannerArea"></div>
+
+  <!-- вход / регистрация -->
+  <div id="loginView" class="card" style="max-width:460px;margin:7vh auto 18px">
+    
+    <div id="loginForm">
+      <h1>Личный кабинет</h1><p class="muted">Вход для компаний-трейдеров СУГТОРГ.ONLINE: продажа, закупка и сделки — в одном кабинете.</p>
+      <p class="muted" style="font-size:13px;margin-top:10px">Новая компания? <a href="#" onclick="loginTab(false);return false" style="color:#155E9C">Зарегистрировать компанию</a> — анкета по ИНН, вход в кабинет сразу.</p>
+      <label class="flab" for="email">Email</label>
+      <input id="email" placeholder="name@company.ru" autocomplete="username" inputmode="email">
+      <label class="flab" for="pass">Пароль</label>
+      <input style="margin-top:0" id="pass" type="password" placeholder="Пароль" autocomplete="current-password">
+      <div class="row"><button class="btn" style="width:100%" onclick="doLogin()">Войти</button></div>
+      <p style="text-align:center;font-size:13px;margin:10px 0 0"><a href="#" onclick="showForgot();return false" style="color:#155E9C">Забыли пароль?</a></p>
+      <div style="margin-top:14px;padding:12px;border-radius:8px;background:#F1F7FD;font-size:13px;line-height:1.5">
+        <b>Демо-доступ.</b> Два демо-аккаунта, у обоих доступны и лоты, и запросы цен:<br>
+        <code>buyer2@sug.trade</code> / <code>demo123</code> · <code>don@sug.trade</code> / <code>demo123</code>.
+        <a href="/" style="color:#155E9C">Сначала посмотреть доску лотов →</a>
+      </div>
+      <p class="err hidden" id="loginErr"></p>
+    </div>
+    <div id="forgotForm" class="hidden">
+      <h2>Восстановление пароля</h2>
+      <p class="muted">Укажите email — пришлём ссылку для смены пароля. Ссылка действует 24 часа.</p>
+      <div style="margin-top:12px"><input id="fEmail" type="email" placeholder="Email" autocomplete="email"></div>
+      <div class="row"><button class="btn" style="width:100%" onclick="doForgot()">Отправить ссылку</button></div>
+      <p class="err hidden" id="forgotErr"></p>
+      <p class="okmsg hidden" id="forgotOk">Письмо отправлено. Проверьте почту — ссылка действует 24 часа.</p>
+      <p class="muted" style="font-size:13px;margin-top:10px"><a href="#" onclick="loginTab(true);return false" style="color:#155E9C">← Вернуться к входу</a></p>
+    </div>
+    <div id="resetForm" class="hidden">
+      <h2>Новый пароль</h2>
+      <p class="muted">Придумайте новый пароль — минимум 6 символов. После сохранения вы сразу попадёте в свой кабинет.</p>
+      <div style="margin-top:12px"><input id="rPass1" type="password" placeholder="Новый пароль" autocomplete="new-password"></div>
+      <div style="margin-top:8px"><input id="rPass2" type="password" placeholder="Повторите пароль" autocomplete="new-password"></div>
+      <div class="row"><button class="btn" style="width:100%" onclick="doReset()">Сохранить и войти</button></div>
+      <p class="err hidden" id="resetErr"></p>
+    </div>
+    <div id="regForm" class="hidden">
+      <h2>Регистрация компании по ИНН</h2>
+      <p class="muted">Один аккаунт — обе стороны сделки: публикуете лоты и отправляете запросы цен из одного кабинета. Заполните анкету — сразу после отправки вы попадёте в кабинет, письмо для подтверждения email придёт на указанный адрес. Без приглашения заявка встаёт в очередь модерации.</p>
+      <div class="fgrid" style="margin-top:12px">
+        <div class="full" id="regRoleNote" style="background:var(--line2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px">
+          <b>Трейдер</b> — единый тип аккаунта площадки: продаёте, покупаете, отвечаете офферами.
+        </div>
+        <div class="full"><input id="rInn" placeholder="ИНН 10 или 12 цифр*" inputmode="numeric"></div>
+        <div class="full"><input id="rCompany" placeholder="Название компании* (ООО «...»)"></div>
+        <div><input id="rCity" placeholder="Город"></div>
+        <div><input id="rPhone" placeholder="Телефон +7 (…)*" inputmode="tel" autocomplete="tel"></div>
+        <div class="full"><input id="rName" placeholder="Контактное лицо: имя и фамилия*"></div>
+        <div><input id="rEmail" type="email" placeholder="Email*" autocomplete="email"></div>
+        <div><input id="rPass" type="password" placeholder="Пароль (мин. 6)*" autocomplete="new-password">
+      <button type="button" class="btn ghost sm" id="rPassEye" onclick="togglePass()" style="margin-top:4px">Показать пароль</button></div>
+        <div class="full"><input id="rSite" placeholder="Сайт компании (необязательно)"></div>
+      </div>
+      <p class="muted" id="regHint" style="min-height:16px;font-size:12px;margin:6px 0 0"></p>
+      <div class="row"><label class="flab" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-top:6px"><input type="checkbox" id="rConsent" style="width:auto;margin-top:3px"><span style="font-size:12.5px">Согласен с <a href="/docs/privacy.html" target="_blank" rel="noopener" style="color:#155E9C">политикой обработки персональных данных</a> и получением уведомлений по заявке *</span></label>
+      <button class="btn" style="width:100%" onclick="doRegister()">Отправить заявку</button></div>
+      <p class="muted" style="font-size:12px;margin-top:8px">Уже есть доступ? <a href="#" onclick="loginTab(true);return false" style="color:#155E9C">Войти в кабинет</a></p>
+      <p class="err hidden" id="regErr"></p>
+      <p class="okmsg hidden" id="regOk"><span id="regOkText">Заявка отправлена.</span></p>
+      <p class="hidden" id="regResend" style="font-size:13px;margin:6px 0 0">Не пришло письмо? <button class="btn ghost sm" id="regResendBtn" onclick="resendVerify()">Отправить ещё раз</button></p>
+    </div>
+  </div>
+
+  <!-- список сделок -->
+  <div id="dealsView" class="hidden">
+    <div class="card hidden" id="onboard">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+        <div>
+          <h2 style="margin-bottom:2px">Первый шаг к сделке</h2>
+          <p class="muted" id="onboardSub" style="margin-top:0"></p>
+        </div>
+        <button class="btn ghost sm" onclick="dismissOnboard()" aria-label="Скрыть чеклист">Скрыть</button>
+      </div>
+      <div id="onboardSteps" style="display:grid;gap:8px;margin-top:10px"></div>
+      <div style="height:6px;background:var(--line2);border-radius:3px;margin-top:12px;overflow:hidden">
+        <div id="onboardBar" style="height:100%;width:0;background:var(--blue);transition:width .3s"></div>
+      </div>
+      <div id="onboardPrefs" class="muted" style="font-size:12px;margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>Сделки</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0">
+        <a class="btn ghost sm" href="/api/deals/export?format=xlsx">Экспорт сделок (Excel)</a>
+        <a class="btn ghost sm" href="/api/deals/export?format=csv">Экспорт для 1С (CSV)</a>
+      </div>
+      <p class="muted">Статусы сделок и сообщения обновляются в кабинете автоматически.</p>
+      <table><thead><tr><th>Сделка</th><th>Товар</th><th>Цена</th><th>Контрагент</th><th>Статус</th><th>Обновлена</th></tr></thead>
+      <tbody id="dealsBody"></tbody></table>
+    </div>
+    <div class="card hidden" id="nfCard"><h2>Уведомления</h2><div id="nfList"></div></div>
+  </div>
+
+  <!-- запросы цен (rfq) -->
+  <div id="rfqView" class="hidden">
+    <div class="card">
+      <h2>Запросы цен</h2>
+      <p class="muted" id="rfqHint"></p>
+      <div id="rfqToolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0"></div>
+      <div id="rfqFormWrap" class="hidden" style="margin:12px 0 6px;border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--line2)">
+        <div class="fgrid">
+          <div><select id="nfGrade"><option>СПБТ</option><option>ПБТ</option><option>ПТ</option><option>БТ</option><option>ПА</option></select></div>
+          <div><input id="nfVol" inputmode="decimal" placeholder="Объём, т*"></div>
+          <div><input id="nfRegion" placeholder="Регион поставки"></div>
+          <div><select id="nfBasis"><option value="">Базис поставки</option><option>С доставкой</option><option>Самовывоз</option></select></div>
+          <div><input id="nfDeadline" placeholder="Дедлайн отклика (ГГГГ-ММ-ДД)"></div>
+          <div><select id="nfPay"><option value="">Оплата</option><option>Предоплата 100%</option><option>Частичная предоплата</option><option>Отсрочка</option></select></div>
+          <div class="full"><input id="nfComment" placeholder="Комментарий (необязательно)"></div>
+        </div>
+        <div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
+          <button class="btn w100" onclick="doCreateRfq()">Опубликовать запрос</button>
+          <button class="btn ghost w100" onclick="toggleRfqForm()">Отмена</button>
+        </div>
+        <p class="err hidden" id="nfErr"></p>
+      </div>
+      <h3 style="margin:16px 0 6px;font-size:15px">Мои запросы <span class="muted" style="font-weight:400">— здесь я покупатель</span></h3>
+      <table><thead><tr id="rfqHead"></tr></thead><tbody id="rfqBody"></tbody></table>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 6px;font-size:15px">Запросы ко мне <span class="muted" style="font-weight:400">— здесь я поставщик</span></h3>
+      <p class="muted">Запросы цен от других компаний площадки. Ответьте оффером — если его примут, сделка появится во вкладке «Сделки».</p>
+      <table><thead><tr id="rfqInHead"></tr></thead><tbody id="rfqInBody"></tbody></table>
+    </div>
+    <div class="card hidden" id="offerCard">
+      <h2 id="offerTitle">Ответить оффером</h2>
+      <p class="muted" id="offerRfqInfo"></p>
+      <div class="fgrid">
+        <div><input id="ofPrice" inputmode="numeric" placeholder="Цена, ₽/т*"></div>
+        <div><input id="ofVolume" inputmode="decimal" placeholder="Объём, т"></div>
+        <div><input id="ofBasis" placeholder="Базис (база отгрузки)"></div>
+        <div><input id="ofPayment" placeholder="Оплата"></div>
+        <div><input id="ofValid" placeholder="Цена действительна до (ГГГГ-ММ-ДД)"></div>
+        <div class="full"><input id="ofComment" placeholder="Комментарий (необязательно)"></div>
+      </div>
+      <div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
+        <button class="btn w100" onclick="doSendOffer()">Отправить оффер</button>
+        <button class="btn ghost w100" onclick="closeOffer()">Отмена</button>
+      </div>
+      <p class="err hidden" id="ofErr"></p>
+      <p class="okmsg hidden" id="ofOk">Оффер отправлен — покупатель увидит его в своём запросе.</p>
+    </div>
+  </div>
+
+  <!-- сделка -->
+  <div id="dealView" class="hidden">
+    <button class="btn ghost" onclick="showDeals()">← К списку сделок</button>
+    <div class="card" style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div><h2 id="dNum"></h2><p class="muted" id="dSub"></p></div>
+        <div style="text-align:right"><div id="dPrice" style="font-size:20px;font-weight:600;color:var(--dark)"></div><div class="muted" id="dSum"></div></div>
+      </div>
+      <div class="steps" id="dSteps"></div>
+      <div style="margin-top:10px" id="dAction"></div>
+      <p class="muted" id="dTerms"></p>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Чат по сделке</h2>
+        <div class="chat" id="chat"></div>
+        <div class="row"><input id="msgText" placeholder="Сообщение поставщику/покупателю…" onkeydown="if(event.key==='Enter')sendMsg()"><button class="btn" onclick="sendMsg()">Отправить</button></div>
+        <p class="err hidden" id="msgErr"></p>
+      </div>
+      <div class="card">
+        <h2>График отгрузок</h2>
+        <div id="dShip"></div>
+        <h2 style="margin-top:16px">Документы сделки</h2>
+        <p class="muted" style="font-size:12px;margin-top:4px">Счёт, УПД, ТТН, спецификации — до 10 МБ (pdf, xlsx, docx, jpg, png, csv). Доступны только участникам сделки.</p>
+        <div id="dDocs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- мои лоты -->
+  <div id="lotsView" class="hidden">
+    <div class="card">
+      <h2>Мои карточки лотов</h2>
+      <p class="muted">Импорт из Экселя: колонки — Марка*, База отгрузки*, Регион, Форма отгрузки, Цена ₽/т*, Объём т, Оплата, Цена до (ГГГГ-ММ-ДД), Описание. Загруженные карточки уходят на модерацию.</p>
+      <div class="toolbar">
+        <button class="btn" onclick="toggleLotForm()">+ Добавить лот</button>
+        <label class="btn ghost" style="display:inline-block">Импорт XLSX<input type="file" id="xlsxFile" accept=".xlsx" style="display:none" onchange="importXlsx()"></label>
+        <a class="btn ghost" href="/api/lots/export" style="text-decoration:none">Экспорт XLSX</a>
+        <span id="lotsStat" class="muted"></span>
+      </div>
+      <div id="lotForm" class="hidden" style="margin:12px 0 6px;border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--line2)">
+        <div class="fgrid">
+          <div><input id="lfGrade" list="gradesList" placeholder="Марка СУГ* (СПБТ, ПБТ, ПТ…)" maxlength="40"><datalist id="gradesList"><option>СПБТ</option><option>ПБТ</option><option>ПТ</option><option>БТ</option><option>ПА</option></datalist></div>
+          <div><input id="lfPropane" placeholder="Пропан, % (например 50)" inputmode="decimal"></div>
+          <div class="full"><input id="lfBase" placeholder="База отгрузки* (ГНС / ГИС / ж/д станция)" maxlength="160"></div>
+          <div><input id="lfRegion" placeholder="Регион отгрузки" maxlength="80"></div>
+          <div><select id="lfShip"><option value="">Форма отгрузки</option><option>Автоцистерна</option><option>Ж/Д налив</option><option>АЦ самовывоз</option><option>Бит/автобит</option></select></div>
+          <div><input id="lfPrice" placeholder="Цена, ₽/т с НДС*" inputmode="numeric"></div>
+          <div><input id="lfVolume" placeholder="Доступный объём, т" inputmode="decimal"></div>
+          <div><input id="lfLotMin" placeholder="Партия от, т" inputmode="decimal"></div>
+          <div><input id="lfLotMax" placeholder="Партия до, т" inputmode="decimal"></div>
+          <div><input id="lfPayment" list="payList" placeholder="Оплата" maxlength="160"><datalist id="payList"><option>Предоплата 100%</option><option>Предоплата 50%, остаток до отгрузки</option><option>Отсрочка 5 банковских дней</option></datalist></div>
+          <div><input id="lfValid" placeholder="Цена до (ГГГГ-ММ-ДД)"></div>
+          <div class="full"><textarea id="lfDesc" rows="3" placeholder="Описание: условия отгрузки, логистика, документы (до 800 символов)" maxlength="800"></textarea></div>
+        </div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Карточка уходит на модерацию площадки — после проверки появится на доске лотов.</p>
+        <div class="row"><button class="btn w100" onclick="doCreateLot()">Отправить на модерацию</button></div>
+        <p class="err hidden" id="lfErr"></p>
+        <p class="okmsg hidden" id="lfOk"></p>
+      </div>
+      <div id="importReport" class="report hidden" style="margin-bottom:10px"></div>
+      <table><thead><tr><th>Марка</th><th>База</th><th>Цена ₽/т</th><th>Объём, т</th><th>Цена до</th><th>Статус</th></tr></thead>
+      <tbody id="lotsBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- модерация (админ) -->
+  <div id="modView" class="hidden">
+    <div class="card">
+      <h2>Верификация компаний</h2>
+      <p class="muted">Очередь заявок регистрации. Проверенные поставщики получают рассылку RFQ и могут офферить.</p>
+      <table><thead><tr><th>Компания</th><th>ИНН</th><th>Роль</th><th>Контакт</th><th></th></tr></thead>
+      <tbody id="modBody"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Карточки на модерации</h2>
+      <p class="muted">Импортированные поставщиками карточки.</p>
+      <table><thead><tr><th>Карточка</th><th>Компания</th><th>Цена ₽/т</th><th>Объём, т</th><th></th></tr></thead>
+      <tbody id="modLotsBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- дашборд (админ) -->
+  <div id="dashView" class="hidden">
+    <div class="card">
+      <h2>Дашборд площадки</h2>
+      <p class="muted">Ключевые цифры СУГТОРГ.ONLINE в реальном времени. Кнопка «Обновить» перечитывает базу.</p>
+      <div class="toolbar"><button class="btn ghost" onclick="loadDash()">Обновить</button></div>
+      <div class="kpis" id="dashKpis"></div>
+      <div class="grid2" style="margin-top:14px">
+        <div>
+          <h2>Сделки по статусам</h2>
+          <div id="dashDealStatus" class="steps"></div>
+          <h2 style="margin-top:14px">Деньги в сделках</h2>
+          <div id="dashMoney" style="font-size:14px"></div>
+        </div>
+        <div>
+          <h2>Последние события</h2>
+          <div id="dashRecent" class="report" style="max-height:260px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- компании (админ) -->
+  <div id="compView" class="hidden">
+    <div class="card">
+      <h2>Компании площадки</h2>
+      <p class="muted">Полное управление: верификация, блокировка, правка профиля, удаление (если нет сделок). Клик по строке — детали.</p>
+      <div class="toolbar">
+        <input id="compQ" placeholder="Поиск: название или ИНН" onkeydown="if(event.key==='Enter')loadAdminCompanies()">
+        <select id="compStatus" onchange="loadAdminCompanies()">
+          <option value="all">Все статусы</option>
+          <option value="pending">На модерации</option>
+          <option value="approved">Проверенные</option>
+          <option value="rejected">Отклонённые</option>
+          <option value="blocked">Заблокированные</option>
+        </select>
+        <button class="btn ghost" onclick="loadAdminCompanies()">Обновить</button>
+        <span id="compStat" class="muted"></span>
+      </div>
+      <table><thead><tr><th>Компания</th><th>ИНН</th><th>Роль</th><th>Профиль</th><th>Статус</th><th></th></tr></thead>
+      <tbody id="compBody"></tbody></table>
+    </div>
+    <div class="card hidden" id="compDetail"></div>
+  </div>
+
+  <!-- пользователи (админ) -->
+  <div id="usersView" class="hidden">
+    <div class="card">
+      <h2>Пользователи</h2>
+      <p class="muted">Блокировка входа, смена роли, сброс пароля, создание аккаунтов. Заблокированный теряет доступ сразу.</p>
+      <div class="toolbar">
+        <input id="userQ" placeholder="Поиск: имя или email" onkeydown="if(event.key==='Enter')loadAdminUsers()">
+        <select id="userRole" onchange="loadAdminUsers()">
+          <option value="all">Все роли</option><option value="trader">Трейдеры</option><option value="admin">Админы</option>
+        </select>
+        <select id="userStatus" onchange="loadAdminUsers()">
+          <option value="all">Все статусы</option><option value="active">Активные</option><option value="blocked">Заблокированные</option>
+        </select>
+        <button class="btn ghost" onclick="loadAdminUsers()">Обновить</button>
+        <button class="btn" onclick="userCreate()">+ Пользователь</button>
+      </div>
+      <table><thead><tr><th>Пользователь</th><th>Роль</th><th>Компания</th><th>Статус</th><th></th></tr></thead>
+      <tbody id="usersBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- лоты (админ) -->
+  <div id="alotsView" class="hidden">
+    <div class="card">
+      <h2>Карточки лотов</h2>
+      <p class="muted">Все карточки всех компаний: публикация, приостановка, архив, правка цены и объёма, удаление (если нет офферов/сделок).</p>
+      <div class="toolbar">
+        <input id="alotsQ" placeholder="Поиск: марка, база, компания" onkeydown="if(event.key==='Enter')loadAdminLots()">
+        <select id="alotsStatus" onchange="loadAdminLots()">
+          <option value="all">Все статусы</option><option value="published">На доске</option><option value="moderation">На модерации</option><option value="archived">В архиве</option><option value="suspended">Приостановлены</option>
+        </select>
+        <button class="btn ghost" onclick="loadAdminLots()">Обновить</button>
+        <a class="btn ghost" href="/api/lots/export" style="text-decoration:none">Экспорт XLSX</a>
+        <span id="alotsStat" class="muted"></span>
+      </div>
+      <table><thead><tr><th>Карточка</th><th>Компания</th><th>Цена ₽/т</th><th>Объём, т</th><th>Статус</th><th></th></tr></thead>
+      <tbody id="alotsBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- RFQ (админ) -->
+  <div id="arfqsView" class="hidden">
+    <div class="card">
+      <h2>Запросы цен (RFQ)</h2>
+      <div class="toolbar">
+        <select id="arfqsStatus" onchange="loadAdminRfqs()">
+          <option value="all">Все статусы</option><option value="new">Новые</option><option value="offers">Есть офферы</option><option value="accepted">Принят</option><option value="closed">Закрыт</option>
+        </select>
+        <button class="btn ghost" onclick="loadAdminRfqs()">Обновить</button>
+      </div>
+      <table><thead><tr><th>Запрос</th><th>Покупатель</th><th>Офферы</th><th>Статус</th><th>Создан</th><th></th></tr></thead>
+      <tbody id="arfqsBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- аналитика (админ) -->
+  <div id="analyticsView" class="hidden">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center">
+        <h2>Аналитика площадки</h2>
+        <a class="btn ghost" href="/api/admin/analytics/export" style="text-decoration:none">Экспорт в xlsx</a>
+      </div>
+      <p class="muted" style="margin-top:6px">Воронка «регистрация → верификация → RFQ → оффер → сделка», активность за 30 дней, скорость прохождения шагов.</p>
+      <h2 style="margin-top:14px">Воронка</h2>
+      <div id="anlFunnel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px"></div>
+      <h2 style="margin-top:14px">Активность и скорость</h2>
+      <div id="anlMetrics" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px"></div>
+      <h2 style="margin-top:14px">Сделки по статусам</h2>
+      <div id="anlStatus"></div>
+      <h2 style="margin-top:14px">Лоты по статусам</h2>
+      <div id="anlLots"></div>
+      <p class="err hidden" id="anlErr"></p>
+    </div>
+  </div>
+
+  <!-- рассылка (админ) -->
+  <div id="invView" class="hidden">
+    <div class="card">
+      <h2>Приглашения</h2>
+      <p class="muted">Ссылка с кодом сразу допускает компанию к торгам — без очереди модерации. Отправляйте первым пользователям.</p>
+      <div class="fgrid" style="margin-top:10px">
+        <div class="full"><input id="invEmail" type="email" autocomplete="off" placeholder="Email получателя — для персонального кода (необязательно)"></div>
+        <div class="full"><input id="invNote" placeholder="Комментарий: кому и зачем (до 120 символов)"></div>
+        <div><input id="invMax" placeholder="Сколько активаций (0 — без лимита)" inputmode="numeric" value="1"></div>
+        <div><input id="invDays" placeholder="Срок, дней" inputmode="numeric" value="14"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" onclick="createInvite()">Создать приглашение</button>
+      </div>
+      <p class="okmsg hidden" id="invOk"></p>
+      <p class="err hidden" id="invErr"></p>
+      <div id="invLast"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px">Выданные коды</h3>
+      <p class="muted" id="invFunnel" style="margin:0 0 8px;font-size:12.5px"></p>
+      <table><thead><tr><th>Код</th><th>Получатель</th><th>Комментарий</th><th>Использовано</th><th>Действует до</th><th>Ссылка</th></tr></thead><tbody id="invBody"></tbody></table>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px;font-size:15px">Пришли по приглашению</h3>
+      <table><thead><tr><th>Компания</th><th>Код</th><th>Дата</th></tr></thead><tbody id="invCompanies"></tbody></table>
+    </div>
+  </div>
+
+  <div id="bcastView" class="hidden">
+    <div class="card" style="max-width:640px">
+      <h2>Рассылка уведомлений</h2>
+      <p class="muted">Сообщение придёт выбранным пользователям в колокольчик кабинета; по галочке — ещё и письмом (mail()).</p>
+      <div class="fgrid" style="margin-top:10px">
+        <div><select id="bcAud" onchange="bcAudChange()">
+          <option value="all">Всем пользователям</option>
+          <option value="suppliers">Всем поставщикам</option>
+          <option value="buyers">Всем покупателям</option>
+          <option value="company">Одной компании</option>
+          <option value="user">Одному пользователю</option>
+        </select></div>
+        <div><select id="bcTarget" class="hidden"></select></div>
+        <div class="full"><input id="bcTitle" placeholder="Заголовок*"></div>
+        <div class="full"><textarea id="bcBody" rows="3" placeholder="Текст сообщения"></textarea></div>
+        <div class="full"><input id="bcLink" placeholder="Ссылка в кабинете, например #/rfq"></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px"><input type="checkbox" id="bcEmail" style="width:auto"> Также отправить письмом на email</label>
+      <div class="row"><button class="btn" onclick="sendBcast()">Отправить</button></div>
+      <p id="bcResult" class="okmsg hidden"></p>
+    </div>
+  </div>
+
+  <!-- настройки (админ) -->
+  <div id="setView" class="hidden">
+    <div class="card" style="max-width:640px">
+      <h2>Настройки площадки</h2>
+      <p class="muted">Название и контакты подставляются в кабинет и письма. Объявление показывается всем в шапке кабинета. Авто-публикация: импортированные поставщиками карточки сразу попадают на доску, без очереди модерации.</p>
+      <div class="fgrid" style="margin-top:10px">
+        <div><input id="sName" placeholder="Название площадки"></div>
+        <div><input id="sEmail" placeholder="Email поддержки"></div>
+        <div><input id="sPhone" placeholder="Телефон"></div>
+        <div><input id="sPartner" placeholder="Ключ партнёрского API (пусто = выключен)"></div>
+        <div><select id="sAuto"><option value="0">Карточки — после модерации</option><option value="1">Авто-публикация импорта</option></select></div>
+        <div class="full"><textarea id="sAnn" rows="3" placeholder="Объявление всем пользователям кабинета (пусто — не показывать)"></textarea></div>
+      </div>
+      <div class="row"><button class="btn" onclick="saveSettings()">Сохранить настройки</button></div>
+      <p id="setOk" class="okmsg hidden">Настройки сохранены</p>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+        <p class="muted" style="margin:0 0 8px;font-size:13px">Проверка почты: письмо на контактный адрес. Отправляйте после включения DKIM и DMARC в панели домена.</p>
+        <button class="btn ghost sm" onclick="testMail()">Проверить почту</button>
+        <p class="okmsg hidden" id="mailOk"></p>
+        <p class="err hidden" id="mailErr"></p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Журнал событий (аудит)</h2>
+      <div class="report" id="auditList" style="max-height:280px"></div>
+    </div>
+  </div>
+</main>
+
+<script src="/app/app.js?v=20261203f"></script>
+<!-- goncharov-credit-t93 -->
+<style>@font-face{font-family:'Neue Machina';src:url('/assets/fonts/NeueMachina-Medium.woff') format('woff');font-weight:500;font-style:normal;font-display:swap;}
+  /* UX-полировка — тихая слоистость, состояния, движение */
+  input, select, textarea { transition: border-color .16s cubic-bezier(.23,1,.32,1), box-shadow .16s cubic-bezier(.23,1,.32,1), background .16s; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(21,94,156,.15); background:#fff; }
+  .btn { transition: transform .12s cubic-bezier(.23,1,.32,1), background .16s, border-color .16s, box-shadow .16s, filter .16s; }
+  .btn:hover { filter: brightness(1.04); }
+  .btn:active { transform: scale(.97); }
+  .btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+  table tbody tr { transition: background .14s cubic-bezier(.23,1,.32,1); }
+  table tbody tr:hover { background: rgba(21,94,156,.045); }
+  td, th, .kpi b, .tag { font-variant-numeric: tabular-nums; }
+  h1, h2 { letter-spacing: -.01em; }
+  .banner { border-left-width: 3px; }
+  .card { box-shadow: 0 0 0 1px rgba(11,36,64,.03), 0 1px 2px rgba(11,36,64,.04); }
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+  /* на телефоне таблицы прокручиваются горизонтально, а не обрезаются */
+  @media (max-width: 760px) {
+    table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+    table th, table td { padding-left: 8px; padding-right: 8px; }
+  }
+</style>
+<!-- /goncharov-credit-t93 -->
+
+<script src="/app/app-auth.js?v=20261203"></script>
+<footer><div style="max-width:960px;margin:0 auto;padding:0 16px;font:13px/1.6 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#5A7184"><a href="/docs/" style="color:#0B6FCB;margin-right:14px">Документы</a><a href="/docs/privacy.html" style="color:#0B6FCB;margin-right:14px">Политика ПДн</a><a href="/docs/terms.html" style="color:#0B6FCB;margin-right:14px">Соглашение</a><a href="/docs/rules.html" style="color:#0B6FCB">Правила торгов</a></div><div id="gaBannerApp" style="margin:18px auto 26px;max-width:960px;padding:0 16px"><a href="https://goncharov.agency" target="_blank" rel="noopener" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:space-between;background:#0B2440;border-radius:12px;padding:12px 18px;color:#fff;text-decoration:none;font:13px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif"><span style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><img src="/goncharov-agency-white.svg" alt="Goncharov.Agency" style="height:20px;width:auto"><span style="color:#9FB6CC">Кабинет СУГТОРГ.ONLINE — разработка и поддержка</span></span><span style="color:#4DA3FF;font-weight:600">Goncharov.Agency →</span></a></div></footer><script src="/app/app-boot.js?v=20261203"></script><script>/* ymDeferred */window.addEventListener("load",function(){var run=function(){(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js?id=114193668","ym");ym(114193668,"init",{ssr:true,clickmap:true,trackLinks:true,accurateTrackBounce:true,webvisor:true});};("requestIdleCallback" in window?requestIdleCallback(run,{timeout:3500}):setTimeout(run,2000));},{once:true});</script><noscript><div><img src="https://mc.yandex.ru/watch/114193668" style="position:absolute; left:-9999px;" alt=""></div></noscript></body>
+</html>

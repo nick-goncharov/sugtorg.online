@@ -1,0 +1,112 @@
+# POST-формы без JS уходят в локальный обработчик
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} POST
+RewriteCond %{REQUEST_URI} !^/sendform\.php
+RewriteCond %{REQUEST_URI} !^/wp-comments-post\.php
+RewriteCond %{REQUEST_URI} !^/api/
+RewriteRule ^ /sendform.php [L]
+</IfModule>
+
+# Адрес каталога без завершающего слэша -> канонический https-адрес со слэшем (один шаг)
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteCond %{REQUEST_URI} !/$
+RewriteRule ^(.*)$ https://sugtorg.online/$1/ [R=301,L,NE]
+</IfModule>
+
+AddDefaultCharset UTF-8
+
+# /suppliers/<slug>/ -> профиль поставщика (slug сохраняется)
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^suppliers/([^/]+)/?$ https://sugtorg.online/postavshchiki/$1/ [R=301,L,NE]
+</IfModule>
+
+# старые SEO-стабы /suppliers/* -> живой хаб поставщиков /postavshchiki/
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^suppliers(/.*)?$ https://sugtorg.online/postavshchiki/ [R=301,L,NE]
+</IfModule>
+
+# тонкие страницы-заглушки (meta-refresh) -> 301 на содержательные разделы
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^lots/lot-[0-9]+/?$ https://sugtorg.online/#board [R=301,L,NE]
+RewriteRule ^districts(/.*)?$ https://sugtorg.online/regions/ [R=301,L,NE]
+RewriteRule ^grades/(spbt|pbt|pt)/?$ https://sugtorg.online/marki/$1/ [R=301,L,NE]
+RewriteRule ^grades(/.*)?$ https://sugtorg.online/marki/ [R=301,L,NE]
+RewriteRule ^glossary/[^/]+/?$ https://sugtorg.online/glossary/ [R=301,L,NE]
+</IfModule>
+
+# технические копии главной и служебные страницы сборки не отдаём в веб
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^index-legacy\.html$ - [R=404,L]
+RewriteRule ^_not-found(/.*)?$ - [R=404,L]
+RewriteRule ^404/?$ - [R=404,L]
+</IfModule>
+
+# канонический домен sugtorg.online (HTTPS), кроме ACME-челленджей
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteCond %{HTTPS} off [OR]
+RewriteCond %{HTTP_HOST} !^sugtorg\.online$ [NC]
+RewriteRule ^ https://sugtorg.online%{REQUEST_URI} [R=301,L,NE]
+</IfModule>
+
+# HTML не кэшируем браузером (эвристика держала старые версии до суток)
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|htm)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>
+
+# /backups/ со старыми версиями и bak-исходниками PHP закрыть от веба
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^backups(/.*)?$ - [R=404,L]
+</IfModule>
+
+# Служебные копии файлов не отдаём в веб (исходники и старые версии страниц)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule \.(bak|orig|old|new|precleanup|t[0-9]+bak)$ - [R=404,L]
+</IfModule>
+
+# /<каталог>/index.html -> /<каталог>/ (дубль каталога, один шаг)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{THE_REQUEST} \s/+(.+?)/index\.html[\s?] [NC]
+  RewriteCond %{REQUEST_URI} !^/api/
+  RewriteCond %{REQUEST_URI} !^/app/
+  RewriteRule ^ https://sugtorg.online/%1/ [R=301,L,NE]
+</IfModule>
+
+# /index.html -> / (канонизация, дубль главной)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^index\.html$ https://sugtorg.online/ [R=301,L,NE]
+</IfModule>
+
+# старые юридические страницы -> актуальные документы
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^privacy\.html$ https://sugtorg.online/docs/privacy.html [R=301,L,NE]
+  RewriteRule ^agreement\.html$ https://sugtorg.online/docs/terms.html [R=301,L,NE]
+</IfModule>
+
+# брендированная 404
+ErrorDocument 404 /404.html
+
+# security-заголовки (CSP — только report-only)
+<IfModule mod_headers.c>
+Header always set X-Content-Type-Options "nosniff"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+Header always set Strict-Transport-Security "max-age=15552000"
+Header always set Content-Security-Policy-Report-Only "default-src 'self' https: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' https:"
+</IfModule>

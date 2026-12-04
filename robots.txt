@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /app/
+Disallow: /api/
+Disallow: /backups/
+
+Sitemap: https://sugtorg.online/sitemap.xml

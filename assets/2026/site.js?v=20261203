@@ -1,0 +1,451 @@
+/* СУГТОРГ.ONLINE — поведение интерфейса: меню, доска лотов, индикаторы цен. */
+(function () {
+  "use strict";
+
+  var MARKS = [
+    ["СПБТ", "смесь пропана и бутана"],
+    ["ПБТ", "пропан-бутан технический"],
+    ["ПА", "пропан автомобильный"],
+    ["ПТ", "пропан технический"]
+  ];
+
+  var money = function (v) {
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  };
+
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  };
+
+  var ago = function (iso) {
+    if (!iso) return "сегодня";
+    var t = Date.parse(iso);
+    if (isNaN(t)) return "сегодня";
+    var m = Math.round((Date.now() - t) / 60000);
+    if (m < 60) return m <= 1 ? "только что" : m + " мин назад";
+    var h = Math.round(m / 60);
+    if (h < 24) return h + " ч назад";
+    var d = Math.round(h / 24);
+    return d === 1 ? "вчера" : d + " дн назад";
+  };
+
+  /* ---------- меню ---------- */
+  function initMenu() {
+    var btn = document.querySelector("[data-burger]");
+    var nav = document.getElementById("nav");
+    if (!btn || !nav) return;
+    btn.addEventListener("click", function () {
+      var open = nav.classList.toggle("is-open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    nav.addEventListener("click", function (e) {
+      if (e.target.closest("a")) {
+        nav.classList.remove("is-open");
+        btn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+
+  /* ---------- доска лотов ---------- */
+  function initBoard() {
+    var root = document.getElementById("board");
+    if (!root) return;
+
+    var state = { grade: "all", region: "all", minVolume: 0, sort: "fresh", items: [] };
+    var listEl = root.querySelector("[data-rows]");
+    var countEl = root.querySelector("[data-count]");
+    var emptyEl = root.querySelector("[data-empty]");
+    var regionEl = root.querySelector("[data-region]");
+    var volEl = root.querySelector("[data-volume]");
+    var sortEl = root.querySelector("[data-sort]");
+
+    function render() {
+      if (state.degraded) return;
+      var items = state.items.filter(function (l) {
+        if (state.grade !== "all" && l.grade !== state.grade) return false;
+        if (state.region !== "all" && l.region !== state.region) return false;
+        if (state.minVolume && Number(l.lotMax) < Number(state.minVolume)) return false;
+        return true;
+      });
+
+      items.sort(function (a, b) {
+        if (state.sort === "price") return a.price - b.price;
+        if (state.sort === "volume") return b.lotMax - a.lotMax;
+        var ta = Date.parse(a.updatedAt || 0) || 0;
+        var tb = Date.parse(b.updatedAt || 0) || 0;
+        return tb - ta || a.price - b.price;
+      });
+
+      countEl.textContent = items.length
+        ? items.length + " " + plural(items.length, ["предложение", "предложения", "предложений"])
+        : "ничего не найдено";
+
+      if (!items.length) {
+        listEl.innerHTML = "";
+        emptyEl.hidden = false;
+        return;
+      }
+      emptyEl.hidden = true;
+
+      listEl.innerHTML = items.map(function (l) {
+        var href = l.hasPage && l.slug ? "/lots/" + encodeURIComponent(l.slug) + "/" : "/rfq/?lot=" + encodeURIComponent(l.id);
+        return (
+          '<div class="row">' +
+            '<div class="row__price">' + money(l.price) + ' ₽<small>за тонну с НДС</small></div>' +
+            '<div class="row__mark">' + esc(l.grade) + '<span>пропан ' + esc(l.propanePct) + '%</span></div>' +
+            '<div class="row__cell row__cell--region"><b>' + esc(l.base) + '</b><span>' + esc(l.region) + ' · ' + esc(l.shipMode) + '</span></div>' +
+            '<div class="row__cell row__cell--vol"><b>' + esc(l.lotMin) + "–" + esc(l.lotMax) + ' т</b><span>партия</span></div>' +
+            '<div class="row__cell row__cell--pay"><b>' + esc(l.payment) + '</b><span>обновлено ' + esc(ago(l.updatedAt)) + '</span></div>' +
+            '<div class="row__sup">' + esc(l.supplier) + ' <span class="badge"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>проверен</span></div>' +
+            '<a class="row__go" href="' + href + '" data-goal="lot_open" aria-label="Запросить цену: ' + esc(l.grade) + ", " + esc(l.base) + '">→</a>' +
+          "</div>"
+        );
+      }).join("");
+    }
+
+    function plural(n, forms) {
+      var n10 = n % 10, n100 = n % 100;
+      if (n10 === 1 && n100 !== 11) return forms[0];
+      if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return forms[1];
+      return forms[2];
+    }
+
+    function setPrices(items) {
+      var panel = document.querySelector("[data-prices]");
+      if (!panel) return;
+      MARKS.forEach(function (pair) {
+        var mark = pair[0];
+        var prices = items.filter(function (l) { return l.grade === mark; }).map(function (l) { return Number(l.price); });
+        var cell = panel.querySelector('[data-mark="' + mark + '"]');
+        if (!cell) return;
+        var val = cell.querySelector("[data-value]");
+        val.innerHTML = prices.length
+          ? "от " + money(Math.min.apply(null, prices)) + " ₽<small>/т</small>"
+          : '<span style="font-size:13px;font-weight:400;color:#7E97AE">нет предложений</span>';
+      });
+    }
+
+    root.querySelectorAll("[data-grade]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        root.querySelectorAll("[data-grade]").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+        btn.setAttribute("aria-pressed", "true");
+        state.grade = btn.getAttribute("data-grade");
+        render();
+      });
+    });
+    if (regionEl) regionEl.addEventListener("change", function () { state.region = regionEl.value; render(); });
+    if (volEl) volEl.addEventListener("input", function () { state.minVolume = Number(volEl.value) || 0; render(); });
+    if (sortEl) sortEl.addEventListener("change", function () { state.sort = sortEl.value; render(); });
+
+    fetch("/api/public/lots", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+      .then(function (data) {
+        state.items = (data && data.items) || [];
+        setPrices(state.items);
+        var regions = {};
+        state.items.forEach(function (l) { if (l.region) regions[l.region] = 1; });
+        var keys = Object.keys(regions).sort();
+        if (regionEl) {
+          regionEl.innerHTML = '<option value="all">Все регионы</option>' + keys.map(function (r) {
+            return '<option value="' + esc(r) + '">' + esc(r) + "</option>";
+          }).join("");
+        }
+        var trust = document.querySelector("[data-trust-counts]");
+        if (trust) {
+          var suppliers = {};
+          state.items.forEach(function (l) { suppliers[l.supplier] = 1; });
+          var n = state.items.length;
+          var sn = Object.keys(suppliers).length;
+          trust.innerHTML = "<span><b>" + n + "</b> " + plural(n, ["лот", "лота", "лотов"]) + "</span>" +
+            "<span><b>" + sn + "</b> " + plural(sn, ["поставщик", "поставщика", "поставщиков"]) + "</span>" +
+            "<span>цены с НДС</span>";
+        }
+        render();
+      })
+      .catch(function () {
+        // API недоступен — оставляем серверный рендер строк и счётчиков
+        state.degraded = true;
+      });
+  }
+
+
+  /* ---------- поставщики ---------- */
+  function initSuppliers() {
+    var root = document.querySelector("[data-suppliers]");
+    if (!root) return;
+    fetch("/api/public/lots", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+      .then(function (data) {
+        var items = (data && data.items) || [];
+        var map = {};
+        items.forEach(function (l) {
+          var k = l.supplier || "—";
+          if (!map[k]) map[k] = { name: k, region: l.region, lots: 0, min: Infinity, marks: {} };
+          map[k].lots++;
+          map[k].min = Math.min(map[k].min, Number(l.price) || Infinity);
+          map[k].marks[l.grade] = 1;
+        });
+        var list = Object.keys(map).map(function (k) { return map[k]; })
+          .sort(function (a, b) { return b.lots - a.lots || a.min - b.min; });
+        if (!list.length) {
+          root.innerHTML = '<p style="color:#4F6478">Пока нет опубликованных лотов.</p>';
+          return;
+        }
+        root.innerHTML = list.map(function (s) {
+          return '<article class="step" style="gap:10px">' +
+            '<div style="display:flex;justify-content:space-between;gap:10px;align-items:start">' +
+              '<h3 style="font-size:18px">' + esc(s.name) + "</h3>" +
+              '<span class="badge"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>проверен</span>' +
+            "</div>" +
+            '<p style="color:#4F6478;font-size:14px">' + esc(s.region || "") + "</p>" +
+            '<p style="font-size:14px">Марки: ' + Object.keys(s.marks).join(", ") + " · лотов: " + s.lots + "</p>" +
+            '<p style="font-size:19px;font-weight:600">от ' + money(s.min) + ' ₽<span style="font-size:12px;font-weight:400;color:#4F6478"> /т с НДС</span></p>' +
+            '<a class="btn btn--line btn--sm" style="margin-top:6px" href="/rfq/?supplier=' + encodeURIComponent(s.name) + '">Запросить цену</a>' +
+          "</article>";
+        }).join("");
+      })
+      .catch(function () { root.innerHTML = '<p style="color:#4F6478">Не удалось загрузить список.</p>'; });
+  }
+
+
+  /* ---------- цели аналитики ---------- */
+  function goal(name, params) {
+    try {
+      if (window.ym && window.YM_ID) window.ym(window.YM_ID, "reachGoal", name, params || {});
+      document.dispatchEvent(new CustomEvent("sugtorg:goal", { detail: { name: name, params: params || {} } }));
+    } catch (e) {}
+  }
+  window.sugtorgGoal = goal;
+
+  /* ---------- мини-доска для страниц марок и регионов ---------- */
+  function initMiniBoard() {
+    var roots = document.querySelectorAll("[data-mini-board]");
+    if (!roots.length) return;
+    fetch("/api/public/lots", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+      .then(function (data) {
+        var items = (data && data.items) || [];
+        Array.prototype.forEach.call(roots, function (root) {
+          var grade = root.getAttribute("data-grade");
+          var region = root.getAttribute("data-region");
+          var limit = Number(root.getAttribute("data-limit") || 6);
+          var list = items.filter(function (l) {
+            if (grade && l.grade !== grade) return false;
+            if (region && l.region !== region) return false;
+            return true;
+          }).sort(function (a, b) { return Number(a.price) - Number(b.price); }).slice(0, limit);
+
+          if (!list.length) {
+            root.innerHTML = '<div class="row row--empty"><p>Пока нет опубликованных лотов по этому фильтру. Разместите запрос цены — поставщики ответят офферами.</p><a class="btn btn--line btn--sm" href="/rfq/">Запросить цену</a></div>';
+            return;
+          }
+          root.innerHTML = list.map(function (l) {
+            var href = l.hasPage && l.slug ? "/lots/" + encodeURIComponent(l.slug) + "/" : "/rfq/?lot=" + encodeURIComponent(l.id);
+            return '<div class="row">' +
+              '<div class="row__price">' + money(l.price) + ' ₽<small>за тонну с НДС</small></div>' +
+              '<div class="row__mark">' + esc(l.grade) + '<span>пропан ' + esc(l.propanePct) + '%</span></div>' +
+              '<div class="row__cell row__cell--region"><b>' + esc(l.base) + '</b><span>' + esc(l.region) + ' · ' + esc(l.shipMode) + '</span></div>' +
+              '<div class="row__cell row__cell--vol"><b>' + esc(l.lotMin) + "–" + esc(l.lotMax) + ' т</b><span>партия</span></div>' +
+              '<div class="row__cell row__cell--pay"><b>' + esc(l.payment) + '</b><span>обновлено ' + esc(ago(l.updatedAt)) + '</span></div>' +
+              '<div class="row__sup">' + esc(l.supplier) + ' <span class="badge"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>проверен</span></div>' +
+              '<a class="row__go" href="' + href + '" data-goal="lot_open" aria-label="Открыть лот: ' + esc(l.grade) + ", " + esc(l.base) + '">→</a>' +
+            "</div>";
+          }).join("");
+        });
+      })
+      .catch(function () {
+        Array.prototype.forEach.call(roots, function (root) {
+          root.innerHTML = '<div class="row row--empty"><p>Не удалось загрузить лоты. Обновите страницу.</p></div>';
+        });
+      });
+  }
+
+  /* ---------- сводка цен по маркам для /price/ ---------- */
+  function initPriceTable() {
+    var root = document.querySelector("[data-price-table]");
+    if (!root) return;
+    fetch("/api/public/lots", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+      .then(function (data) {
+        var items = (data && data.items) || [];
+        var rows = MARKS.map(function (pair) {
+          var mark = pair[0];
+          var prices = items.filter(function (l) { return l.grade === mark; })
+            .map(function (l) { return Number(l.price); }).sort(function (a, b) { return a - b; });
+          if (!prices.length) {
+            return "<tr><td><b>" + mark + "</b><span>" + pair[1] + "</span></td><td colspan=3 class=muted>нет предложений</td></tr>";
+          }
+          var sum = prices.reduce(function (a, b) { return a + b; }, 0);
+          return "<tr><td><b>" + mark + "</b><span>" + pair[1] + "</span></td>" +
+            "<td class=nw>" + money(prices[0]) + " ₽</td>" +
+            "<td class=nw>" + money(Math.round(sum / prices.length)) + " ₽</td>" +
+            "<td class=nw>" + money(prices[prices.length - 1]) + " ₽</td>" +
+            "<td class=nw>" + prices.length + "</td></tr>";
+        }).join("");
+        root.innerHTML = rows;
+        var upd = document.querySelector("[data-price-updated]");
+        if (upd) upd.textContent = "обновлено " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+      })
+      .catch(function () {
+        root.innerHTML = '<tr><td colspan=5 class="muted">Не удалось загрузить цены.</td></tr>';
+      });
+  }
+
+  /* ---------- события: открытие лота и переход к запросу ---------- */
+  function initGoals() {
+    document.addEventListener("click", function (e) {
+      var el = e.target.closest("[data-goal]");
+      if (!el) return;
+      goal(el.getAttribute("data-goal"), { href: el.getAttribute("href") || "" });
+    }, true);
+    var form = document.querySelector("[data-rfq-form]");
+    if (form) {
+      form.addEventListener("submit", function () { goal("rfq_submit"); });
+      var first = form.querySelector("select, input");
+      if (first) first.addEventListener("focus", function () { goal("rfq_start"); }, { once: true });
+    }
+  }
+
+
+  /* ---------- форма запроса цены ---------- */
+  function initRfqForm() {
+    var form = document.querySelector("[data-rfq-form]");
+    if (!form) return;
+    var ts = form.querySelector("[data-ts]");
+    if (ts) ts.value = String(Date.now());
+    var status = form.querySelector("[data-rfq-status]");
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var bad = [];
+      Array.prototype.forEach.call(form.querySelectorAll("[required]"), function (f) {
+        var ok = f.type === "checkbox" ? f.checked : String(f.value || "").trim() !== "";
+        f.setAttribute("aria-invalid", ok ? "false" : "true");
+        if (!ok) bad.push(f);
+      });
+      if (bad.length) {
+        status.textContent = "Заполните обязательные поля: " + bad.length;
+        status.className = "rfq__status rfq__status--err";
+        bad[0].focus();
+        return;
+      }
+      var btn = form.querySelector("[type=submit]");
+      if (btn) { btn.disabled = true; btn.textContent = "Отправляем…"; }
+      var data = new FormData(form);
+      fetch("/sendform.php", { method: "POST", body: data, headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json().catch(function () { return { ok: r.ok }; }); })
+        .then(function (res) {
+          if (!res || !res.ok) throw new Error("send failed");
+          goal("rfq_sent");
+          form.innerHTML = '<div class="rfq__done"><h2>Запрос отправлен</h2>' +
+            '<p>Менеджер площадки свяжется в рабочее время. Если нужно срочно — позвоните по телефону в подвале сайта.</p>' +
+            '<a class="btn btn--primary" href="/#board">Пока посмотреть лоты</a></div>';
+        })
+        .catch(function () {
+          if (btn) { btn.disabled = false; btn.textContent = "Отправить запрос"; }
+          status.textContent = "Не удалось отправить. Попробуйте ещё раз или напишите на mikograd@gmail.com.";
+          status.className = "rfq__status rfq__status--err";
+        });
+    });
+  }
+
+
+  /* ---------- калькуляторы ---------- */
+  var DENS = { "СПБТ": 0.55, "ПБТ": 0.56, "ПА": 0.51, "ПТ": 0.51 };
+
+  function num(el, def) {
+    var v = parseFloat(String(el && el.value || "").replace(",", "."));
+    return isNaN(v) ? def : v;
+  }
+
+  function fmt(v, digits) {
+    return Number(v).toLocaleString("ru-RU", { maximumFractionDigits: digits == null ? 0 : digits, minimumFractionDigits: 0 });
+  }
+
+  function initCalcs() {
+    var root = document.querySelector("[data-calc]");
+    if (!root) return;
+    var kind = root.getAttribute("data-calc");
+    var out = root.querySelector("[data-calc-out]");
+    var inputs = root.querySelectorAll("input, select");
+
+    function compute() {
+      var rows = [];
+      if (kind === "rashod") {
+        var p = num(root.querySelector("[name=power]"), 100);
+        var k = num(root.querySelector("[name=kpd]"), 90) / 100;
+        var load = num(root.querySelector("[name=load]"), 50) / 100;
+        var months = num(root.querySelector("[name=months]"), 7);
+        var kgh = p / (12.8 * k);
+        var tday = kgh * 24 / 1000;
+        var tmonth = tday * load * 30;
+        rows = [
+          ["Пиковый расход", fmt(kgh, 1) + " кг/ч", "при 100% мощности"],
+          ["В сутки на пике", fmt(tday, 2) + " т", "24 часа на полной мощности"],
+          ["Средний суточный", fmt(tday * load * 1000, 0) + " кг", "при загрузке " + fmt(load * 100) + "%"],
+          ["Объём в месяц", fmt(tmonth, 1) + " т", "цифра для запроса цен"],
+          ["Объём за сезон", fmt(tmonth * months, 0) + " т", fmt(months) + " мес. отопительного периода"],
+          ["Эквивалент в баллонах", fmt(tmonth * 1000 / 21, 0) + " шт/мес", "баллон 50 л ≈ 21 кг"]
+        ];
+      } else if (kind === "ballony") {
+        var mark = root.querySelector("[name=mark]").value;
+        var dens = DENS[mark] || 0.55;
+        var vol = num(root.querySelector("[name=volume]"), 50);
+        var cnt = num(root.querySelector("[name=count]"), 10);
+        var rate = num(root.querySelector("[name=rate]"), 0);
+        var per = vol * 0.85 * dens;
+        var total = per * cnt;
+        rows = [
+          ["Газ в одном баллоне", fmt(per, 1) + " кг", "85% объёма, " + mark],
+          ["Всего в партии", fmt(total, 0) + " кг", fmt(cnt) + " баллонов"],
+          ["Это в литрах", fmt(total / dens, 0) + " л", "жидкая фаза"],
+          ["Тепла в партии", fmt(total * 12.8, 0) + " кВт·ч", "при 12,8 кВт·ч/кг"],
+          rate > 0 ? ["Хватит на", fmt(total / rate, 0) + " ч", "при расходе " + fmt(rate, 1) + " кг/ч"] : null
+        ].filter(Boolean);
+      } else if (kind === "rezervuar") {
+        var m2 = root.querySelector("[name=mark]").value;
+        var d2 = DENS[m2] || 0.55;
+        var v = num(root.querySelector("[name=volume]"), 25);
+        var fill = num(root.querySelector("[name=fill]"), 85) / 100;
+        var use = num(root.querySelector("[name=use]"), 20);
+        var mass = v * fill * d2;
+        var days = use > 0 ? mass / (use / 30) : 0;
+        rows = [
+          ["Газ в резервуаре", fmt(mass, 2) + " т", fmt(v) + " м³, заполнение " + fmt(fill * 100) + "%"],
+          ["Тепла в запасе", fmt(mass * 12.8 * 1000, 0) + " кВт·ч", "при 12,8 кВт·ч/кг"],
+          use > 0 ? ["Автономия", fmt(days, 0) + " дней", "при расходе " + fmt(use) + " т/мес"] : null,
+          use > 0 ? ["Заправок в месяц", fmt(30 / Math.max(days, 0.01), 1), "частота приезда бензовоза"] : null,
+          ["Эквивалент в баллонах", fmt(mass * 1000 / 21, 0) + " шт", "баллон 50 л ≈ 21 кг"]
+        ].filter(Boolean);
+      }
+      out.innerHTML = rows.map(function (r) {
+        return '<div class="calc__res"><span>' + r[0] + "</span><b>" + r[1] + "</b><small>" + r[2] + "</small></div>";
+      }).join("");
+    }
+
+    Array.prototype.forEach.call(inputs, function (i) {
+      i.addEventListener("input", compute);
+      i.addEventListener("change", compute);
+    });
+    compute();
+    root.addEventListener("submit", function (e) { e.preventDefault(); compute(); });
+  }
+
+  function init() {
+    initMenu();
+    initBoard();
+    initSuppliers();
+    initMiniBoard();
+    initPriceTable();
+    initGoals();
+    initRfqForm();
+    initCalcs();
+    var y = document.querySelector("[data-year]");
+    if (y) y.textContent = new Date().getFullYear();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();

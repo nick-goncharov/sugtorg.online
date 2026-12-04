@@ -1,0 +1,58 @@
+
+/* UX регистрации, верификация email, админ-действия */
+function innCheckRu(s){
+  s = String(s).replace(/\D/g, "");
+  if (!/^\d{10}$|^\d{12}$/.test(s)) return false;
+  var w10 = [2,4,10,3,5,9,4,6,8], w11 = [7,2,4,10,3,5,9,4,6,8], w12 = [3,7,2,4,10,3,5,9,4,6,8];
+  function sum(w, len){ var a = 0; for (var i = 0; i < len; i++) a += w[i] * (+s[i]); return a % 11 % 10; }
+  if (s.length === 10) return sum(w10, 9) === +s[9];
+  return sum(w11, 10) === +s[10] && sum(w12, 11) === +s[11];
+}
+function phoneMask(s){
+  var d = s.replace(/\D/g, "");
+  if (d[0] === "8") d = "7" + d.slice(1);
+  if (d && d[0] !== "7") d = "7" + d;
+  d = d.slice(0, 11);
+  if (!d) return "";
+  var out = "+7";
+  if (d.length > 1) out += " (" + d.slice(1, 4);
+  if (d.length >= 4) out += ") " + d.slice(4, 7);
+  if (d.length >= 7) out += "-" + d.slice(7, 9);
+  if (d.length >= 9) out += "-" + d.slice(9, 11);
+  return out;
+}
+function regHint(){
+  var h = $("regHint"); if (!h) return;
+  var msgs = [];
+  var inn = $("rInn").value.replace(/\D/g, "");
+  if (inn && !innCheckRu(inn)) msgs.push("ИНН: неверная контрольная сумма");
+  var p = $("rPass").value;
+  if (p.length >= 6) msgs.push("Пароль: " + (p.length >= 10 && /\d/.test(p) && /[a-zA-Zа-яА-Я]/.test(p) ? "надёжный" : "норм — надёжнее с цифрами и длиной 10+"));
+  h.textContent = msgs.join(" · ");
+}
+function wireRegisterUX(){
+  var ph = $("rPhone"), inn = $("rInn"), pw = $("rPass");
+  if (ph) ph.addEventListener("input", function(){ var m = phoneMask(ph.value); if (m !== ph.value) ph.value = m; regHint(); });
+  if (inn) inn.addEventListener("input", regHint);
+  if (pw) pw.addEventListener("input", regHint);
+}
+if ($("rPhone")) wireRegisterUX();
+function resendVerify(){
+  var b = $("regResendBtn"); if (b) { b.disabled = true; b.textContent = "Отправляем…"; }
+  api("/auth/resend-verification", { method:"POST", body: JSON.stringify({ email: $("rEmail").value.trim() }) })
+    .then(function(){ if (b) b.textContent = "Письмо отправлено ✓"; })
+    .catch(function(e){ if (b) { b.disabled = false; b.textContent = "Отправить ещё раз"; } $("regErr").textContent = e.message; $("regErr").classList.remove("hidden"); });
+}
+function resendVerifyAuthed(){
+  api("/auth/resend-verification", { method:"POST", body: JSON.stringify({}) })
+    .then(function(){
+      var b = document.querySelector("#vfBanner button");
+      if (b) { b.textContent = "Письмо отправлено ✓"; b.disabled = true; }
+    })
+    .catch(function(e){ alert(e.message); });
+}
+function userVerifyEmail(id){
+  api("/admin/users/" + id, { method:"POST", body: JSON.stringify({ action:"verifyEmail" }) })
+    .then(function(){ loadAdminUsers(); })
+    .catch(function(e){ alert(e.message); });
+}

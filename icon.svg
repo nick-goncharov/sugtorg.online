@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+<defs>
+<linearGradient id="sug-badge" x1="0" y1="0" x2="0" y2="48" gradientUnits="userSpaceOnUse">
+<stop stop-color="#12335C"/><stop offset="1" stop-color="#081B31"/>
+</linearGradient>
+</defs>
+<rect x="1" y="1" width="46" height="46" rx="11" fill="url(#sug-badge)"/>
+<circle cx="24" cy="25" r="15.5" stroke="#4DA3FF" stroke-width="1.2" fill="none" opacity="0.9"/>
+<path d="M24 8.6C28.1 14.8 32 19.4 32 24.6C32 30.4 28.4 34.6 24 34.6C19.6 34.6 16 30.4 16 24.6C16 19.4 19.9 14.8 24 8.6Z" fill="#FF7A1A"/>
+<path d="M24 17.4C25.7 20.1 27.3 22.1 27.3 24.4C27.3 27.4 25.8 29.3 24 29.3C22.2 29.3 20.7 27.4 20.7 24.4C20.7 22.1 22.3 20.1 24 17.4Z" fill="#FFC24D"/>
+<circle cx="24" cy="36.6" r="2.1" fill="#4DA3FF"/>
+</svg>
